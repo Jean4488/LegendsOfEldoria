@@ -1,33 +1,84 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
     <title>Legends of Eldoria - Gameplay</title>
+
     <link rel="stylesheet" href="game.css">
 </head>
+
 <body>
-    <!-- Tela do jogo onde a física e os gráficos são renderizados -->
+
+    <!-- Canvas principal -->
     <canvas id="gameCanvas"></canvas>
 
-    <!-- Interface de controles Mobile (HUD) -->
+    <!-- Controles Mobile -->
     <div id="mobile-controls">
-        <!-- Controles de Direção -->
+
         <div class="d-pad">
             <button id="btn-left" class="control-btn">◀</button>
             <button id="btn-right" class="control-btn">▶</button>
         </div>
-        
-        <!-- Controles de Ação -->
+
         <div class="action-pad">
-            <button id="btn-attack" class="control-btn action-btn disabled">⚔️</button>
-            <button id="btn-jump" class="control-btn action-btn">▲</button>
+            <button id="btn-attack"
+                    class="control-btn action-btn disabled">⚔️</button>
+
+            <button id="btn-jump"
+                    class="control-btn action-btn">▲</button>
         </div>
+
     </div>
 
-    <!-- Scripts do Sistema -->
+    <!-- Efeito existente de salto duplo -->
     <script src="../assets/effects/doublejump/effect.js"></script>
+
+    <!-- NOVO: partículas de terreno e vento -->
+    <script src="../assets/effects/terrain-wind.js"></script>
+
+    <!-- Personagem -->
     <script src="player.js"></script>
+
+    <!-- Sistema principal do jogo -->
     <script src="game.js"></script>
+
+    <!-- Console de depuração Android -->
+    <script>
+        (function () {
+            const params = new URLSearchParams(
+                window.location.search
+            );
+
+            if (params.get("debug") !== "1") {
+                return;
+            }
+
+            const script = document.createElement("script");
+            script.src = "https://cdn.jsdelivr.net/npm/eruda";
+
+            script.onload = function () {
+                if (window.eruda) {
+                    window.eruda.init();
+
+                    console.log(
+                        "[Legends of Eldoria] Eruda ativado."
+                    );
+                }
+            };
+
+            script.onerror = function () {
+                console.error(
+                    "[Legends of Eldoria] Falha ao carregar Eruda."
+                );
+            };
+
+            document.body.appendChild(script);
+        })();
+    </script>
+
 </body>
 </html>

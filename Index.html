@@ -1,81 +1,62 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Legends of Eldoria</title>
-    
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Marcellus&display=swap" rel="stylesheet">
-    
-    <!-- Caminhos atualizados para procurar os ficheiros dentro da pasta 'menu' -->
-    <link rel="stylesheet" href="menu/style.css">
-    <script src="menu/menu.js" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#10273b">
+  <title>Legends of Eldoria</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="menu/style.css">
+  <script src="menu/menu.js" defer></script>
 </head>
 <body>
-    <div id="game-container">
-        <div class="bg-image"></div>
-        <div class="fog"></div>
-        <div class="fog fog2"></div>
-        <canvas id="particle-canvas"></canvas>
-        <div class="ui-overlay"></div>
-
-        <div class="version">v 0.1.0 Alpha</div>
-        <div id="toast">Mensagem de aviso</div>
-
-        <div id="screen-main" class="screen active">
-            <h1 class="game-logo">Legends of<br>Eldoria</h1>
-            <div class="menu-container">
-                <button onclick="showScreen('screen-newgame')">Novo Jogo</button>
-                <button onclick="continueGame()">Continuar</button>
-                <button onclick="showScreen('screen-settings')">Configurações</button>
-                <button onclick="showScreen('screen-credits')">Créditos</button>
-            </div>
+  <main id="game-container" class="main-screen">
+    <div id="art-stage">
+      <div id="art-surface" aria-label="Paisagem de Eldoria com castelo">
+        <img class="menu-art" src="assets/imagens/menu_eldoria_panorama.webp" alt="" draggable="false">
+        <canvas id="particle-canvas" aria-hidden="true"></canvas>
+        <div id="screen-main" class="screen active" aria-label="Menu principal">
+          <button class="art-hit hit-new" aria-label="Novo Jogo" onclick="showScreen('screen-newgame')"></button>
+          <button class="art-hit hit-continue" aria-label="Continuar" onclick="continueGame()"></button>
+          <button class="art-hit hit-settings" aria-label="Configurações" onclick="showScreen('screen-settings')"></button>
         </div>
-
-        <div id="screen-newgame" class="screen">
-            <div class="panel">
-                <h2>Nova Aventura</h2>
-                <p>Iniciar um novo jogo irá sobrescrever seu progresso atual, caso exista. Deseja prosseguir?</p>
-                <div class="panel-buttons">
-                    <button onclick="startNewGame()">Sim, Iniciar</button>
-                    <button onclick="showScreen('screen-main')">Cancelar</button>
-                </div>
-            </div>
-        </div>
-
-        <div id="screen-settings" class="screen">
-            <div class="panel">
-                <h2>Configurações</h2>
-                <div class="settings-group">
-                    <label>Volume da Música</label>
-                    <input type="range" id="vol-music" min="0" max="100" value="70">
-                </div>
-                <div class="settings-group">
-                    <label>Efeitos Sonoros</label>
-                    <input type="range" id="vol-sfx" min="0" max="100" value="80">
-                </div>
-                <div class="panel-buttons" style="flex-direction: column; gap: 15px;">
-                    <button id="btn-fullscreen" onclick="toggleFullscreen()">Ativar Tela Cheia</button>
-                    <button onclick="saveAndExitSettings()">Voltar ao Menu</button>
-                </div>
-            </div>
-        </div>
-
-        <div id="screen-credits" class="screen">
-            <div class="panel">
-                <h2>Créditos</h2>
-                <p>
-                    <strong>Desenvolvedor:</strong> [JEAN]<br>
-                    <strong>Arte:</strong> Referência Externa<br>
-                    <strong>Tecnologia:</strong> HTML5, CSS3 & JavaScript
-                </p>
-                <button onclick="showScreen('screen-main')" style="margin-top: 10px;">Retornar</button>
-            </div>
-        </div>
-
-        <div id="screen-loading" class="screen" style="background-color: #000; z-index: 50;">
-            <h2 class="game-logo" style="font-size: 2rem; animation: none;">Carregando...</h2>
-        </div>
+      </div>
     </div>
+    <nav class="main-tools" aria-label="Ações adicionais do menu">
+      <button onclick="showScreen('screen-credits')">Créditos</button>
+      <button id="quick-fullscreen" onclick="toggleFullscreen()" aria-label="Alternar tela cheia" title="Tela cheia">⛶ Tela cheia</button>
+    </nav>
+    <div id="screen-newgame" class="screen modal-screen">
+      <section class="panel" role="dialog" aria-label="Nova aventura">
+        <h2>Nova Aventura</h2>
+        <p>Iniciar um novo jogo irá sobrescrever seu progresso atual, caso exista. Deseja prosseguir?</p>
+        <div class="panel-buttons">
+          <button onclick="startNewGame()">Sim, Iniciar</button>
+          <button onclick="showScreen('screen-main')">Cancelar</button>
+        </div>
+      </section>
+    </div>
+    <div id="screen-settings" class="screen modal-screen">
+      <section class="panel" role="dialog" aria-label="Configurações">
+        <h2>Configurações</h2>
+        <div class="settings-group"><label for="vol-music">Volume da Música</label><input type="range" id="vol-music" min="0" max="100" value="70"></div>
+        <div class="settings-group"><label for="vol-sfx">Efeitos Sonoros</label><input type="range" id="vol-sfx" min="0" max="100" value="80"></div>
+        <div class="panel-buttons stacked">
+          <button id="btn-fullscreen" onclick="toggleFullscreen()">Ativar Tela Cheia</button>
+          <button onclick="saveAndExitSettings()">Voltar ao Menu</button>
+        </div>
+      </section>
+    </div>
+    <div id="screen-credits" class="screen modal-screen">
+      <section class="panel" role="dialog" aria-label="Créditos">
+        <h2>Créditos</h2>
+        <p><strong>Desenvolvimento:</strong> Jean<br><strong>Colaboração:</strong> ChatGPT e Gemini<br><strong>Tecnologia:</strong> HTML5, CSS3 e JavaScript</p>
+        <button onclick="showScreen('screen-main')">Retornar</button>
+      </section>
+    </div>
+    <div id="screen-loading" class="screen loading-screen"><h2>Carregando Eldoria...</h2></div>
+    <div class="version">v 0.1.0 Alpha</div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </main>
 </body>
 </html>
