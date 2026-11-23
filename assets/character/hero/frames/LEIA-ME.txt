@@ -1,0 +1,4 @@
+Legends of Eldoria - Jump: 16 sprites PNG RGBA 445x223.
+Coloque os arquivos jump_01.png a jump_16.png em assets/character/hero/frames/.
+Faça backup dos anteriores antes de substituir.
+Todos os quadros usam a mesma escala e âncora fixa (225,207).

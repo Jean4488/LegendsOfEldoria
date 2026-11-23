@@ -1,0 +1,276 @@
+/* RESET E CONFIGURAÇÕES BÁSICAS */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+body, html {
+    width: 100%;
+    height: 100%;
+    background-color: #0d1b2a; 
+    font-family: 'Marcellus', 'Times New Roman', serif;
+    overflow: hidden;
+    touch-action: none;
+}
+
+/* CONTAINER PRINCIPAL */
+#game-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background-color: #000;
+}
+
+/* =========================================
+   IMAGEM DE FUNDO ANIMADA (PAN & ZOOM)
+   ========================================= */
+.bg-image {
+    position: absolute;
+    top: -5%; left: -5%; 
+    width: 110%; height: 110%;
+    background: url('./image.jpg') center center / cover no-repeat;
+    z-index: 1;
+    
+    /* Regras mágicas para deixar a Pixel Art super nítida */
+    image-rendering: pixelated;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: crisp-edges;
+    
+    animation: breatheBackground 25s ease-in-out infinite alternate;
+}
+
+/* =========================================
+   EFEITOS ATMOSFÉRICOS (SOBRE A IMAGEM)
+   ========================================= */
+.fog {
+    position: absolute;
+    top: 0; left: 0; width: 200%; height: 100%;
+    background: url('https://raw.githubusercontent.com/danielstuart14/CSS_FOG_ANIMATION/master/fog1.png') repeat-x;
+    background-size: auto 100%;
+    opacity: 0.25;
+    mix-blend-mode: screen; 
+    z-index: 2;
+    animation: moveFog 60s linear infinite;
+    pointer-events: none;
+}
+
+.fog2 {
+    background: url('https://raw.githubusercontent.com/danielstuart14/CSS_FOG_ANIMATION/master/fog2.png') repeat-x;
+    opacity: 0.15;
+    z-index: 2;
+    animation: moveFog 40s linear infinite reverse;
+}
+
+@keyframes moveFog {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+}
+
+#particle-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.ui-overlay {
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: radial-gradient(circle at center, transparent 0%, rgba(0,0,0,0.4) 100%);
+    z-index: 4;
+    pointer-events: none;
+}
+
+/* =========================================
+   INTERFACE DO JOGO (UI)
+   ========================================= */
+.screen {
+    position: absolute;
+    z-index: 20;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease-in-out;
+}
+
+.screen.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.game-logo {
+    font-family: 'Cinzel', 'Times New Roman', serif;
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
+    color: #FFD700;
+    text-align: center;
+    text-transform: uppercase;
+    font-weight: 900;
+    letter-spacing: 4px;
+    margin-bottom: 2rem;
+    text-shadow: 0 4px 15px rgba(0,0,0,0.9), 0 0 10px rgba(255, 215, 0, 0.8), 2px 2px 0px rgba(0,0,0,1);
+    animation: floatLogo 4s ease-in-out infinite;
+}
+
+@keyframes floatLogo {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); text-shadow: 0 14px 20px rgba(0,0,0,0.9), 0 0 15px rgba(255, 215, 0, 1), 2px 2px 0px rgba(0,0,0,1); }
+}
+
+.menu-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 280px;
+}
+
+button {
+    font-family: 'Cinzel', 'Times New Roman', serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #fceea7;
+    background: linear-gradient(180deg, #4a3623 0%, #2d1e10 100%);
+    border: 2px solid #735732;
+    border-radius: 6px;
+    padding: 12px 20px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    box-shadow: 0 6px 12px rgba(0,0,0,0.7), inset 0 1px 2px rgba(255,255,255,0.1);
+    transition: all 0.1s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+button::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%; width: 50%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255, 215, 0, 0.2), transparent);
+    transition: left 0.5s ease;
+}
+
+button:active {
+    transform: scale(0.96) translateY(2px);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.8), inset 0 2px 6px rgba(0,0,0,0.6);
+    border-color: #a67c00;
+    color: #fff;
+}
+
+.panel {
+    background: rgba(20, 16, 12, 0.95);
+    border: 2px solid #5a4322;
+    border-radius: 8px;
+    padding: 30px;
+    width: 90%;
+    max-width: 450px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8), inset 0 0 20px rgba(0,0,0,0.5);
+    position: relative;
+}
+
+.panel h2 {
+    font-family: 'Cinzel', serif;
+    color: #ffd700;
+    margin-bottom: 20px;
+    font-size: 1.8rem;
+    border-bottom: 1px solid #5a4322;
+    padding-bottom: 10px;
+}
+
+.panel p {
+    color: #e0d5c1;
+    line-height: 1.6;
+    margin-bottom: 25px;
+}
+
+.settings-group {
+    margin-bottom: 20px;
+    text-align: left;
+}
+
+.settings-group label {
+    display: block;
+    color: #fceea7;
+    margin-bottom: 8px;
+    font-family: 'Cinzel', serif;
+    font-size: 0.9rem;
+}
+
+input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    background: transparent;
+}
+
+input[type=range]::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 8px;
+    background: #1a1109;
+    border: 1px solid #5a4322;
+    border-radius: 4px;
+}
+
+input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    height: 20px;
+    width: 20px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #ffd700, #b8860b);
+    cursor: pointer;
+    margin-top: -7px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.8);
+}
+
+.panel-buttons {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 20px;
+}
+
+.version {
+    position: absolute;
+    bottom: 10px;
+    right: 15px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.8rem;
+    z-index: 30;
+    text-shadow: 1px 1px 2px #000;
+}
+
+#toast {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(90, 15, 15, 0.95);
+    border: 1px solid #ff4444;
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 4px;
+    font-family: 'Cinzel', serif;
+    z-index: 100;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+}
+
+#toast.show { opacity: 1; }
