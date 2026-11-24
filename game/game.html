@@ -13,6 +13,25 @@
 
 <body>
 
+    <section id="stage-loading" aria-label="Carregamento da fase">
+        <p id="stage-status" role="status">Preparando a fase…</p>
+        <progress id="stage-progress" aria-label="Sprites iniciais"></progress>
+        <button type="button" onclick="location.reload()">Tentar novamente</button>
+    </section>
+    <script>
+        function showStageError(message) {
+            const panel = document.getElementById('stage-loading');
+            panel.dataset.failed = 'true';
+            document.getElementById('stage-status').textContent = message;
+        }
+        window.addEventListener('error', function (event) {
+            const panel = document.getElementById('stage-loading');
+            if (!panel.hidden && (event.target instanceof HTMLScriptElement || event.message)) {
+                showStageError('Falha ao preparar a fase. Tente novamente.');
+            }
+        }, true);
+    </script>
+
     <!-- Canvas principal -->
     <canvas id="gameCanvas"></canvas>
 
@@ -35,12 +54,13 @@
     </div>
 
     <!-- Efeito existente de salto duplo -->
-    <script src="../assets/effects/doublejump/effect.js"></script>
+    <script src="../assets/effects/doublejump/effects.js"></script>
 
     <!-- NOVO: partículas de terreno e vento -->
     <script src="../assets/effects/terrain-wind.js"></script>
 
     <!-- Personagem -->
+    <script src="hero-frames.js"></script>
     <script src="player.js"></script>
 
     <!-- Sistema principal do jogo -->
