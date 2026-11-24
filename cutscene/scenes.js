@@ -219,9 +219,16 @@ const film = (() => {
         for(let i=0;i<12;i++){
             const f=fract(t*.14+i/12);oval(c,718+f*24+sin(f*7+t*.5)*5,119-f*70,2+f*8,3+f*6,'rgba(207,199,183,'+((1-f)*.22)+')');
         }
-        const road = x => 386+(x-290)*.38;
-        const a=290+t*6,b=399-t*4.6;
-        walker(c,cast,a,road(a),19,t*2.4,0,1);walker(c,cast,b,road(b)+4,17,t*2.1+1,1,-1);branches(c,t,true);
+        // A viela junto à ponte e a estrada de terra têm profundidades distintas.
+        const distantX = 252 + t * 4;
+        walker(c, cast, distantX, 354 + t * 1.65, 17 + t * .65, t * 2.8, 1, 1);
+
+        // Projeção de um percurso que se afasta: altura e velocidade diminuem juntas.
+        const depth = 1 / (1 + t * .064);
+        const x = 585 - 515 * (1 - depth);
+        const y = 484 - 172 * (1 - depth);
+        walker(c, cast, x, y, 84 * depth, t * 3.2, 0, -1);
+        branches(c,t,true);
     }
     function sky(c,index,t) {
         wind(c,t,index===5);
@@ -249,7 +256,7 @@ const film = (() => {
         {focus:[426,337], safe:[200,228,692,425]},  // três magos, mãos e selo
         {focus:[480,300], safe:[107,58,846,460]},   // fissura e sete braseiros
         {focus:[646,255], safe:[92,78,894,385]},    // arco e chama solitária
-        {focus:[626,304], safe:[180,84,760,441]}    // vila, caminho e casa
+        {focus:[617,278], safe:[405,134,805,409]}    // vila, caminho e casa
     ];
 
     function translation(preferred, length, pixels, low, high) {
@@ -266,11 +273,17 @@ const film = (() => {
         const {l,r,u,d}=inset;
         const wide=w/h>=960/540;
         const fit=wide ? w/960 : Math.min(w/960,h/540);
-        const zoom=1+Math.min(t,15)*(index===5?.012:.003);
+        const shot=opening.scenes[index];
+        const length=(opening.scenes[index+1]?.start??opening.duration)-shot.start;
+        const phase=clamp(t/length);
+        const travel=phase*phase*(3-2*phase);
+        const zoom=index===5 ? 1+.40*travel : 1+Math.min(t,15)*.003;
         const s=Math.min(fit*zoom,(w-l-r)/(right-left),(h-u-d)/(bottom-top));
         const shake=index===1?Math.exp(-4*Math.abs(t-4.5))*4*s:0;
-        const x=translation((w-960*s)*fx/960+sin(t*64)*shake,960*s,w,l-left*s,w-r-right*s);
-        const y=translation((h-540*s)*fy/540+cos(t*58)*shake,540*s,h,u-top*s,h-d-bottom*s);
+        // Partir do centro do panorama e levar a porta azul ao centro do quadro.
+        const housePan = index===5 ? travel : 0;
+        const x=translation((w-960*s)*fx/960 + housePan*w*(.5-fx/960)+sin(t*64)*shake,960*s,w,l-left*s,w-r-right*s);
+        const y=translation((h-540*s)*fy/540 + housePan*h*(.5-fy/540)+cos(t*58)*shake,540*s,h,u-top*s,h-d-bottom*s);
         c.setTransform(1,0,0,1,0,0);
         c.fillStyle='#101520';c.fillRect(0,0,w,h);
         c.setTransform(s,0,0,s,x,y);
@@ -282,10 +295,6 @@ const film = (() => {
             c.save();c.setTransform(back,0,0,back,(w-960*back)/2,(h-540*back)/2);
             c.drawImage(layers.atmosphere,0,0,960,540);c.restore();
         }
-        const shot=opening.scenes[index];
-        const length=(opening.scenes[index+1]?.start??opening.duration)-shot.start;
-        const phase=clamp(t/length);
-        const travel=phase*phase*(3-2*phase);
         const direction=[1,-1,1,-1,-1,1][index];
         const [far,middle,near]=shot.planes;
 
