@@ -124,7 +124,7 @@ window.startNewGame = function () {
 
     // Carregamento rápido: 0,1 segundo.
     setTimeout(() => {
-        window.location.href = 'game/game.html';
+        window.location.href = 'cutscene/index.html';
     }, 100);
 };
 
