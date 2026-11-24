@@ -1,0 +1,11 @@
+* {box-sizing:border-box}
+html,body,main {width:100%;height:100%;margin:0;overflow:hidden;background:#080c16;color:#fff6da}
+main {position:relative;font-family:Georgia,serif}
+canvas {position:absolute;width:100%;height:100%;inset:0}
+#curtain {position:absolute;inset:0;display:grid;align-content:center;justify-items:center;background:linear-gradient(0deg,#070a14ba,#1013295c);text-align:center}
+#curtain[hidden] {display:none}
+h1 {font-weight:normal;font-size:clamp(30px,6vw,76px);margin:0 0 .4em;text-shadow:0 2px 18px #050612}
+button,a {color:inherit;background:#10151fd9;border:1px solid #ccb78980;border-radius:4px;padding:.6em 1em;min-height:40px;font:inherit;cursor:pointer;text-decoration:none}
+nav {position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;gap:.5em;font:14px system-ui,sans-serif}
+#subtitle {position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:82%;margin:0;padding:.32em .75em;border-radius:3px;background:#070b12d9;text-align:center;font:500 clamp(15px,2.3vw,25px)/1.4 system-ui,sans-serif;color:white;pointer-events:none}
+#subtitle:empty {display:none}
