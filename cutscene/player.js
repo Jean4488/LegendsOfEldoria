@@ -57,8 +57,8 @@
     function load(index, retry = false) {
         const shot = opening.scenes[index];
         if (!shot || images.has(index)) return;
-        const pending = new Set([shot.art]);
-        if (shot.wings) pending.add(shot.wings);
+        const assets = {img: shot.art, cast: shot.cast};
+        const pending = new Set(Object.values(assets).filter(Boolean));
         const entry = { ready: false, error: '', pending };
         images.set(index, entry);
         function fail(path, reason) {
@@ -69,10 +69,10 @@
             if (index === scene) paint();
         }
 
-        for (const path of [...pending]) {
+        for (const [layer,path] of Object.entries(assets)) {
+            if (!path) continue;
             const img = new Image();
-            const base = path === shot.art;
-            entry[base ? 'img' : 'wings'] = img;
+            entry[layer] = img;
             img.onload = () => {
                 if (disposed || images.get(index) !== entry) return;
                 try {
@@ -81,8 +81,12 @@
                     const sample = document.createElement('canvas');
                     sample.width = 32;
                     sample.height = 18;
-                    sample.getContext('2d').drawImage(img, 0, 0, 32, 18);
-                    if (base) entry.atmosphere = sample;
+                    const brush = sample.getContext('2d');
+                    if (layer === 'img') {
+                        brush.scale(32/960,18/540);
+                        for (const plane of shot.planes) drawPlane(brush,img,plane);
+                        entry.atmosphere = sample;
+                    } else brush.drawImage(img,0,0,32,18);
                 } catch {
                     fail(path, 'imagem ilegível');
                     return;
@@ -111,7 +115,7 @@
     }
     function release(entry) {
         clearTimeout(entry.timer);
-        for (const img of [entry.img, entry.wings]) {
+        for (const img of [entry.img, entry.cast]) {
             if (!img) continue;
             img.onload = img.onerror = null;
             img.removeAttribute('src');

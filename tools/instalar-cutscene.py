@@ -15,8 +15,8 @@ BRANCH = "feat/noite-estilhacada"
 FILES = [
     "index.html", "player.js", "scenes.js", "timeline.js", "style.css",
     "audio/narracao.mp3", "audio/vigilia.mp3",
-    *(f"art/scene-{i}.webp" for i in range(1, 7)),
-    "art/margens-2.webp", "art/margens-4.webp",
+    *(f"art/planos-{i}.webp" for i in range(1, 7)),
+    "art/magos.webp", "art/moradores.webp",
 ]
 MENU = Path("menu/menu.js")
 
@@ -118,7 +118,7 @@ def main():
         commit = subprocess.check_output(["git", "-C", src, "rev-parse", "--short", "HEAD"], text=True).strip()
         backup = Path(tempfile.mkdtemp(prefix=f"antes-{commit}-", dir=backups))
         install(root, src, backup)
-    print(f"Sucesso. Commit {commit}: 6 pinturas, 2 margens, 2 áudios, scripts e menu verificados.")
+    print(f"Sucesso. Commit {commit}: 6 cenários em camadas, 2 folhas de personagens, 2 áudios, scripts e menu verificados.")
     print(f"No Acode, abra {root}/Index.html na prévia e escolha Novo Jogo.")
 
 

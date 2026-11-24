@@ -16,9 +16,9 @@ Abertura de 78 segundos para jogar em paisagem. No menu, confirme **Novo Jogo** 
    O script procura `/storage/emulated/0/LegendsOfEldoria`. Para outra pasta, passe o caminho entre aspas como argumento. O clone temporário usa a autenticação Git do Termux. Se o repositório privado pedir autenticação, configure sua conta no Termux (por exemplo, com `gh auth login` e `gh auth setup-git`) e rode o instalador novamente.
 3. Aguarde **Sucesso** e confira o commit informado. O instalador guarda cópias completas das pastas locais `cutscene/` (quando existente) e `menu/` em `~/eldoria-backups/`. Confere os arquivos com os objetos Git da branch e faz uma segunda comparação byte a byte após instalar. Atualiza os 15 arquivos de execução da abertura e o destino de `startNewGame` em `menu/menu.js`. Outros arquivos da pasta local ficam preservados. Um formato de menu desconhecido interrompe a instalação antes da cópia.
 4. No explorador do Acode, abra **LegendsOfEldoria → cutscene → index.html** e toque em **Prévia**. Reabra a prévia se já estava aberta. Confira o castelo antes de tocar em **Assistir à abertura**, a praça durante a ruptura e as sete chamas no santuário. A pintura do castelo já deve aparecer antes de iniciar. Para assistir até o fim ou usar **Pular**, prefira um perfil de teste: os dois caminhos entram na fase, que usa a intenção de sessão existente. Para verificar o fluxo do menu, abra o **Index.html** da raiz nesse perfil. Confirmar **Novo Jogo** usa o comportamento original de substituição de progresso.
-5. Para comparar com o navegador, execute `python -m http.server 8080 --directory /storage/emulated/0/LegendsOfEldoria` no Termux e abra `http://127.0.0.1:8080/cutscene/index.html`. Na mesma prévia que apresentar problema, abra também `art/scene-1.webp` relativo à pasta da cutscene. O erro do filme identifica o arquivo e permite tentar de novo ou pular. Para acessar checkpoints existentes, use a mesma origem e perfil usados para salvar.
+5. Para comparar com o navegador, execute `python -m http.server 8080 --directory /storage/emulated/0/LegendsOfEldoria` no Termux e abra `http://127.0.0.1:8080/cutscene/index.html`. Na mesma prévia que apresentar problema, abra também `art/planos-1.webp` relativo à pasta da cutscene. O erro do filme identifica o arquivo e permite tentar de novo ou pular. Para acessar checkpoints existentes, use a mesma origem e perfil usados para salvar.
 
-As seis pinturas e as duas margens também vêm embutidas no HTML, com os bytes dos WebP originais. No Acode, abrir uma nova cena não exige outro pedido de imagem ao servidor. O navegador prepara apenas a cena atual e a próxima. Se a prévia bloquear imagens embutidas, o carregador usa os WebP da pasta `art/`. Após editar uma pintura, execute `python tools/embutir-artes.py` na raiz antes de publicar a atualização.
+Os seis cenários em camadas e as duas folhas de personagens vêm embutidos no HTML. As extensões panorâmicas da praça e do santuário já fazem parte de seus cenários. No Acode, abrir uma nova cena não exige outro pedido de imagem ao servidor. O navegador prepara apenas a cena atual e a próxima. Se a prévia bloquear imagens embutidas, o carregador usa os WebP da pasta `art/`. Os comandos de preparação da arte estão na seção de inventário abaixo.
 
 ## Storyboard e direção de som
 
@@ -26,7 +26,7 @@ As seis pinturas e as duas margens também vêm embutidas no HTML, com os bytes 
 |---|---|---|
 | 00–15,3 s | Travessia lenta do vale à noite. O castelo domina a margem esquerda. Guardas cruzam a ponte, bandeiras ondulam e a folhagem próxima desloca-se mais que a paisagem. | Cordas graves e notas dedilhadas com intervalos de silêncio. Escurecimento curto para a praça. |
 | 15,3–32,2 s | Contraplongée da praça. A primeira rachadura se alonga e se ramifica. No impacto, a câmera treme, as fachadas recebem luz lilás e os habitantes atravessam a rua em fuga. | Impacto principal aos 19,8 s. Nova reverberação aos 23,3 s. A voz anuncia a ruptura. |
-| 32,2–44,6 s | Três figuras firmam posição no terraço. O vento arrasta as capas. Os magos levantam os braços em sequência, os feixes convergem num selo e a frente de sombra recua. | Dois pulsos graves marcam a concentração e a resposta do selo. |
+| 32,2–44,6 s | Três figuras firmam posição no terraço. Os três conjuradores têm trajes próprios e gestos escalonados. Os magos levantam os braços em sequência, os feixes convergem num selo e a frente de sombra recua. | Dois pulsos graves marcam a concentração e a resposta do selo. |
 | 44,6–57 s | Plano geral do santuário. Sete braseiros formam um arco. A ignição começa aos 46 s, com 1,35 s entre chamas. Ondas atravessam o piso enquanto a fissura perde brilho. | Cada ignição tem uma nota própria. A sétima completa o motivo da Vigília. |
 | 57–66,5 s | Corte para a pedra envelhecida. As trepadeiras avançam no arco, há mato no antigo recinto e a chama isolada à direita quase se apaga. | O motivo retorna em registro mais baixo. A pausa final deixa a ameaça em aberto. |
 | 66,5–78 s | Ocre e verde substituem o azul. Pássaros cruzam Brumavale, a fumaça sobe e moradores passam na estrada. A câmera se aproxima da casa de porta azul, onde dorme o menino. | Chamados de pássaros e acorde sustentado. A última cartela termina aos 76,8 s, deixando espaço para o escurecimento. |
@@ -42,16 +42,19 @@ As treze legendas em [timeline.js](timeline.js) acompanham a gravação **Voz 2.
 5. Mas nenhuma chama arde para sempre. Nas profundezas do reino, uma das sete começa a se apagar.
 6. A música acompanha a chegada a Brumavale. Duas cartelas situam a vila e o menino.
 
+Os moradores em `art/moradores.webp` têm quatro poses de caminhada por figurino. Em `art/magos.webp`, a linha superior contém os corpos dos três conjuradores e a inferior contém os braços. Os pés, os ombros e a origem dos feixes usam as coordenadas de `scenes.js`.
+
 ## Inventário e substituição
 
 | Arquivo | Conteúdo e especificação | Estado |
 |---|---|---|
 | `art/scene-1.webp` a `art/scene-6.webp` | Seis pinturas independentes criadas para o projeto, 1280 × 720, 16:9. | Incluídas |
-| `scenes.js` | Camadas procedurais de habitantes, magos, chamas, energia, ambiente e câmera, em coordenadas de 960 × 540. | Incluídas |
+| `art/planos-1.webp` a `art/planos-6.webp` | Cada atlas guarda o horizonte, o terreno e uma borda próxima recortada da pintura. | Incluídos |
+| `scenes.js` | Câmera, figuras pintadas articuladas, caminhada, oclusões e efeitos em um palco de 960 × 540. | Incluídas |
 | `audio/vigilia.mp3` | Música instrumental e efeitos originais sintetizados para a abertura, em uma mixagem mono de 78 s. | Incluída |
 | `audio/narracao.mp3` | Voz fornecida para o projeto, mono, 96 kbps, montada desde o instante zero. | Incluída |
 
-Para substituir uma pintura, conserve o nome, a proporção e o enquadramento, ou atualize o caminho em `opening.scenes`. Alinhe as coordenadas em `scenes.js` se a ponte, o plinto ou a casa mudar de posição. Para trocar a trilha, substitua o MP3 ou altere `opening.score`, mantendo os sete ataques sonoros nas marcas da montagem.
+Para substituir uma pintura, conserve o nome e a proporção da fonte em `art/scene-N.webp`. Ajuste em `tools/gerar-planos.py` os contornos do horizonte e da borda próxima quando a composição mudar. Na máquina de edição com OpenCV, NumPy e Pillow, execute `python tools/gerar-planos.py` e depois `python tools/embutir-artes.py`. O jogo usa Canvas 2D e os atlas já preparados. Alinhe as coordenadas em `scenes.js` se a ponte, o plinto ou a casa mudar de posição. Para trocar a trilha, substitua o MP3 ou altere `opening.score`, mantendo os sete ataques sonoros nas marcas da montagem.
 
 Para trocar a voz, substitua `audio/narracao.mp3` e ajuste `opening.cues` ao novo áudio. A versão atual posiciona os primeiros 43,8 s do original a partir de 0,65 s do filme. O trecho restante entra aos 57,5 s. O corte cai numa pausa. O arquivo se estende até os 78 s para servir de relógio também durante a coda instrumental. As cartelas têm tempos separados em `opening.intertitles`.
 
@@ -66,7 +69,7 @@ Para trocar a voz, substitua `audio/narracao.mp3` e ajuste `opening.cues` ao nov
 
 ## Enquadramento e tela cheia
 
-Cada plano tem um foco e um retângulo protegido no palco de 960 × 540. A câmera usa escala uniforme e limita o corte considerando o espaço das legendas e os recortes do dispositivo. A mesma transformação posiciona a pintura, as figuras, os feixes, a cornija que cobre os pés dos habitantes e o tremor. Na praça e no santuário, dois atlas WebP acrescentam paisagem nas laterais quando a composição pede mais largura. Ao substituir essas pinturas, revise também `art/margens-2.webp` e `art/margens-4.webp`. Cada metade do atlas mede 208 × 720 e inclui 32 pixels de sobreposição na pintura central.
+Cada plano tem um foco e um retângulo protegido no palco de 960 × 540. A câmera usa escala uniforme e limita o corte considerando o espaço das legendas e os recortes do dispositivo. O plano do terreno compartilha a transformação com os personagens, os feixes e a cornija que cobre os pés dos habitantes. O horizonte e a borda próxima têm deslocamentos próprios. A névoa distante passa atrás das construções, e pedras e folhagens próximas passam à frente da ação. Na praça e no santuário, dois atlas WebP acrescentam paisagem nas laterais quando a composição pede mais largura. Ao substituir essas pinturas, revise também `art/margens-2.webp` e `art/margens-4.webp`. Cada metade do atlas mede 208 × 720 e inclui 32 pixels de sobreposição na pintura central.
 
 O botão **Assistir à abertura** inicia o áudio e pede tela cheia no mesmo toque. Para revisar o modo de janela, saia da tela cheia durante o filme. Gire o aparelho e volte à orientação horizontal durante uma fala. O tamanho do Canvas e o enquadramento acompanham a tela enquanto a mesma faixa de voz segue tocando.
 

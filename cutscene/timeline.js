@@ -4,12 +4,18 @@ const opening = {
     narration: 'audio/narracao.mp3',
     score: 'audio/vigilia.mp3',
     scenes: [
-        { start: 0, art: 'art/scene-1.webp' },
-        { start: 15.3, art: 'art/scene-2.webp', wings: 'art/margens-2.webp' },
-        { start: 32.2, art: 'art/scene-3.webp' },
-        { start: 44.6, art: 'art/scene-4.webp', wings: 'art/margens-4.webp' },
-        { start: 57, art: 'art/scene-5.webp' },
-        { start: 66.5, art: 'art/scene-6.webp' }
+        { start: 0, art: 'art/planos-1.webp',
+          planes: [[0, 1273, 518, 7, 0], [522, 1280, 720, 0, 0], [1246, 449, 371, 0, 349]], cast: 'art/moradores.webp' },
+        { start: 15.3, art: 'art/planos-2.webp',
+          planes: [[0, 1380, 659, 43, 0], [663, 1632, 720, -176, 0], [1387, 396, 454, -176, 0]], cast: 'art/moradores.webp' },
+        { start: 32.2, art: 'art/planos-3.webp',
+          planes: [[0, 1157, 720, 123, 0], [724, 1175, 720, 0, 0], [1448, 604, 207, 0, 513]], cast: 'art/magos.webp' },
+        { start: 44.6, art: 'art/planos-4.webp',
+          planes: [[0, 1232, 521, 171, 0], [525, 1632, 720, -176, 0], [1249, 582, 170, -176, 550]] },
+        { start: 57, art: 'art/planos-5.webp',
+          planes: [[0, 918, 532, 362, 0], [536, 1280, 720, 0, 0], [1260, 483, 720, 0, 0]] },
+        { start: 66.5, art: 'art/planos-6.webp',
+          planes: [[0, 1105, 439, 12, 0], [443, 1280, 720, 0, 0], [1167, 236, 216, 1044, 504]], cast: 'art/moradores.webp' }
     ],
     intertitles: [
         [45.6, 50.8, 'A ordem dos magos acende as Sete Chamas da Vigília.'],

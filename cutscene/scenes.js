@@ -1,3 +1,8 @@
+// As três regiões do atlas estão em pixels da arte original de 1280 × 720.
+function drawPlane(ctx, atlas, [row, width, height, left, top]) {
+    ctx.drawImage(atlas, 0,row,width,height, left*.75,top*.75,width*.75,height*.75);
+}
+
 // Coordenadas de direção de arte em um palco de 960 × 540.
 const film = (() => {
     const sin = Math.sin, cos = Math.cos, tau = Math.PI * 2;
@@ -21,14 +26,14 @@ const film = (() => {
         g.addColorStop(0,color); g.addColorStop(1,'transparent');
         c.fillStyle=g; c.fillRect(x-r,y-r,2*r,2*r);
     }
-    function walker(c,x,y,size,t) {
-        c.save(); c.translate(x,y); c.scale(size,size);
-        const step=sin(t), bob=Math.abs(step);
-        oval(c,0,-14-bob,2.4,2.8,'#231e2a');
-        shape(c,[[-1,-12-bob],[2,-11-bob],[4,-5],[-3,-5]],'#322734');
-        line(c,[[-1,-6],[step*2,-3],[step*4,0]],'#201b26',1.8);
-        line(c,[[1,-6],[-step*3,-3],[-step*4,0]],'#211c28',1.8);
-        line(c,[[0,-11],[-step*3,-8],[-step*4,-9]],'#292030',1.4);
+    function walker(c, cast, x, y, height, phase, outfit, direction) {
+        const frame = Math.floor(phase) % 4;
+        const scale = height/105;
+        c.save();
+        c.translate(x,y);
+        c.scale(direction*scale,scale);
+        oval(c,0,0,17,2.6,'rgba(54,38,38,.26)');
+        c.drawImage(cast,frame*80,outfit*112,80,112,-40,-109,80,112);
         c.restore();
     }
     function wind(c,t,day) {
@@ -52,13 +57,12 @@ const film = (() => {
         }
         c.restore();
     }
-    function valley(c,t) {
-        wind(c,t,false);
+    function valley(c,t,image,cast) {
         for(let i=0;i<12;i++) {
             const x=308+seed(i)*382,y=375+seed(30+i)*66;
             glow(c,x,y,2.5+sin(t*1.7+i), '#ffd28e');
         }
-        for(let i=0;i<3;i++) walker(c,380+i*22+t*2.5,362+i*.5,.33,t*4+i);
+        for(let i=0;i<3;i++) walker(c,cast,380+i*22+t*2.5,362+i*.5,8,t*2+i,i%2,1);
         for(let i=0;i<2;i++){
             const x=156+i*41,y=161+i*12;
             line(c,[[x,y],[x,y-18]],'#383144',1.1);
@@ -99,8 +103,7 @@ const film = (() => {
         for(const [x,y] of sparks)oval(c,x,y,1.3,1,'#dddaff');
         c.restore();
     }
-    function breach(c,t,image) {
-        crack(c,t,1);
+    function breach(c,t,image,cast) {
         const open=clamp((t-1.2)/3.4);
         glow(c,480,140,235,'rgba(131,71,255,'+open*.29+')');
         c.fillStyle='rgba(135,117,255,'+(open*(.045+.055*Math.max(0,cos(t*3))))+')';c.fillRect(0,320,960,220);
@@ -111,32 +114,42 @@ const film = (() => {
         // A arcada de pedra liga as fachadas atrás da fonte. A cornija sobe à esquerda.
         const parapet = x => 469+(x-405)*.073;
         for(let i=0;i<5;i++){
-            const x=468+i*15-clamp((t-3)/10)*65;
-            walker(c,x,parapet(x)+1.2,.58,t*(t<3?1:10)+i);
+            const travel=clamp((t-2.7-i*.16)/10);
+            const x=468+i*15-travel*65;
+            walker(c,cast,x,parapet(x)+1.2,13,travel*32+i,i%2,-1);
         }
         if(image){
             // A face da cornija cobre a parte inferior dos pés, inclusive durante o tremor.
             c.save();c.beginPath();
             c.moveTo(395,parapet(395));c.lineTo(542,parapet(542));
             c.lineTo(542,483);c.lineTo(395,483);c.closePath();c.clip();
-            c.drawImage(image,0,0,960,540);c.restore();
+            drawPlane(c,image,opening.scenes[1].planes[1]);c.restore();
         }
     }
-    function mage(c,x,y,size,t,i) {
-        c.save(); c.translate(x,y); c.scale(size,size);
-        const gust=sin(t*3+i)*3,lift=clamp((t-.8-i*.35)/3);
-        oval(c,0,1,21,4,'#16142377');
-        shape(c,[[-6,-48],[-12,-28],[-22+gust,-1],[-5,-4],[4,0],[16+gust,0],[10,-30],[5,-46]],'#202139');
-        shape(c,[[-5,-43],[-8,-17],[-13,0],[-2,-3],[4,-36]],'#504263');
-        shape(c,[[-8,-45],[-7,-52],[-1,-61],[6,-55],[9,-44],[1,-40]],'#514767');
-        shape(c,[[-4,-49],[4,-52],[6,-46],[1,-43]],'#211f31');
-        const hand=[19+4*sin(t+i),-28-lift*26];
-        line(c,[[5,-41],[13,-32-lift*7],hand],'#4c435f',7);
-        oval(c,...hand,2.8,3,'#d8b69e'); glow(c,...hand,14+4*sin(t*3), '#87d8fec0');
+    // Tronco e braço compartilham a mesma célula e o mesmo pivô de ombro no atlas.
+    const shoulders = [[87,42],[86,43],[88,43]];
+    const fingertips = [[143,21],[146,18],[147,23]];
+    function mage(c,cast,x,y,height,t,i) {
+        const scale=height/216;
+        const lift=clamp((t-.65-i*.43)/2.8);
+        const angle=.26*(1-lift*lift*(3-2*lift))+.022*sin(t*1.8+i);
+        const [sx,sy]=shoulders[i], [tx,ty]=fingertips[i];
+        c.save();
+        c.translate(x,y);
+        c.scale(scale,scale);
+        oval(c,0,0,46,6,'rgba(38,31,48,.36)');
+        c.translate(-68,-220);
+        c.drawImage(cast,i*160,0,160,224,0,0,160,224);
+        c.translate(sx,sy);
+        c.rotate(angle);
+        c.drawImage(cast,i*160,224,160,224,-sx,-sy,160,224);
+        const dx=tx-sx, dy=ty-sy;
+        glow(c,dx,dy,12+lift*8,'rgba(163,223,255,.76)');
         c.restore();
-        return [x+hand[0]*size,y+hand[1]*size];
+        return [x+(sx-68+dx*cos(angle)-dy*sin(angle))*scale,
+                y+(sy-220+dx*sin(angle)+dy*cos(angle))*scale];
     }
-    function resistance(c,t) {
+    function resistance(c,t,image,cast) {
         const repel=clamp((t-6)/3);
         for(let i=0;i<6;i++){
             const head=900-t*16+repel*310+i*15, y=255+i*26;
@@ -145,9 +158,9 @@ const film = (() => {
             pts.push([1000,y+36]);shape(c,pts,'#21162f92');
         }
         const hands=[];
-        for(let i=0;i<3;i++) hands.push(mage(c,250+i*118,410-i*6,1.04+i*.09,t,i));
+        for(let i=0;i<3;i++) hands.push(mage(c,cast,236+i*119,416-i*7,82-i*3,t,i));
         const pulse=clamp((t-3)/3);
-        c.save();c.globalAlpha=pulse;c.translate(573,354);c.rotate(t*.35);
+        c.save();c.globalAlpha=pulse;c.translate(591,288);c.rotate(t*.35);
         for(let i=0;i<2;i++){
             c.beginPath();c.arc(0,0,40+i*8,0,tau);c.strokeStyle='#ace5ff';c.lineWidth=1.8;c.stroke();
         }
@@ -159,7 +172,7 @@ const film = (() => {
             const [x,y]=hands[j], pts=[];
             for(let i=0;i<=25;i++){
                 const f=i/25;
-                pts.push([x+(573-x)*f,y+(354-y)*f+sin(i*.5-t*6+j)*5*sin(f*Math.PI)]);
+                pts.push([x+(591-x)*f,y+(288-y)*f+sin(i*.5-t*6+j)*5*sin(f*Math.PI)]);
             }
             line(c,pts,'rgba(156,215,255,'+pulse*.8+')',2);
         }
@@ -176,7 +189,6 @@ const film = (() => {
         c.restore();
     }
     function beacons(c,t) {
-        crack(c,8,clamp(1-(t-1)/10));
         for(let i=0;i<7;i++){
             const x=155+i*107,y=425-43*sin(i*Math.PI/6), age=t-1.4-i*1.35;
             shape(c,[[x-11,y+23],[x-7,y],[x+7,y],[x+12,y+23]],'#494451');
@@ -196,10 +208,10 @@ const film = (() => {
             line(c,pts,'#405938',1.4);
         }
         const a=t<6?1:Math.max(.13,1-(t-6)*.16+sin(t*12)*.17);
-        flame(c,843,288,t,a);wind(c,t,false);
+        flame(c,843,288,t,a);
     }
-    function village(c,t){
-        wind(c,t,true);
+    function village(c,t,image,cast){
+
         for(let i=0;i<4;i++){
             const x=115+i*58+sin(t*.25)*8;
             shape(c,[[x,0],[x+16,0],[x+275,540],[x+167,540]],'#ffedb214');
@@ -207,20 +219,34 @@ const film = (() => {
         for(let i=0;i<12;i++){
             const f=fract(t*.14+i/12);oval(c,718+f*24+sin(f*7+t*.5)*5,119-f*70,2+f*8,3+f*6,'rgba(207,199,183,'+((1-f)*.22)+')');
         }
+        const road = x => 386+(x-290)*.38;
+        const a=290+t*6,b=399-t*4.6;
+        walker(c,cast,a,road(a),19,t*2.4,0,1);walker(c,cast,b,road(b)+4,17,t*2.1+1,1,-1);branches(c,t,true);
+    }
+    function sky(c,index,t) {
+        wind(c,t,index===5);
+        if(index===1) crack(c,t,1);
+        if(index===3) crack(c,8,clamp(1-(t-1)/10));
+        if(index===5) {
         for(let i=0;i<7;i++){
             const x=105+t*19+i*19,y=120-i*5+sin(t+i)*3,w=sin(t*6+i)*4;
             line(c,[[x-5,y+w],[x,y],[x+5,y+w]],'#48424b',1.4);
         }
-        const road = x => 386+(x-290)*.38;
-        const a=296+t*2.7,b=379-t*2;
-        walker(c,a,road(a),.77,t*4);walker(c,b,road(b),.65,t*3+1);branches(c,t,true);
+        }
+        // Névoa baixa no vale, parcialmente escondida pelas construções do plano médio.
+        c.save();c.globalAlpha=index===1?.06:.12;
+        for(let i=0;i<3;i++){
+            c.save();c.translate(160+i*320+t*(i+2),209+24*sin(i*3));
+            c.scale(4,.26);glow(c,0,0,66,index===5?'#ffdda3':'#b7b9dc');c.restore();
+        }
+        c.restore();
     }
     const shots=[valley,breach,resistance,beacons,ruins,village];
     // Foco óptico e caixa narrativa (esquerda, topo, direita, base) no espaço da pintura.
     const frames = [
         {focus:[390,240], safe:[80,65,760,380]},    // castelo, ponte e guardas
         {focus:[475,220], safe:[142,56,817,484]},   // fissura, ramos e arcada
-        {focus:[426,337], safe:[204,264,692,425]},  // três magos, mãos e selo
+        {focus:[426,337], safe:[200,228,692,425]},  // três magos, mãos e selo
         {focus:[480,300], safe:[107,58,846,460]},   // fissura e sete braseiros
         {focus:[646,255], safe:[92,78,894,385]},    // arco e chama solitária
         {focus:[626,304], safe:[180,84,760,441]}    // vila, caminho e casa
@@ -256,16 +282,33 @@ const film = (() => {
             c.save();c.setTransform(back,0,0,back,(w-960*back)/2,(h-540*back)/2);
             c.drawImage(layers.atmosphere,0,0,960,540);c.restore();
         }
-        c.drawImage(image,0,0,960,540);
-        const wings=layers?.wings;
-        if(extend && wings?.complete && wings.naturalWidth){
-            // Atlas de duas margens de 208 × 720, com 32 px de transição na arte original.
-            if(x>0)c.drawImage(wings,0,0,208,720,-132,0,156,540);
-            if(x+960*s<w)c.drawImage(wings,208,0,208,720,936,0,156,540);
-        }
+        const shot=opening.scenes[index];
+        const length=(opening.scenes[index+1]?.start??opening.duration)-shot.start;
+        const phase=clamp(t/length);
+        const travel=phase*phase*(3-2*phase);
+        const direction=[1,-1,1,-1,-1,1][index];
+        const [far,middle,near]=shot.planes;
+
+        // O horizonte deriva devagar. Terreno, pés e oclusões mantêm a mesma câmera.
+        c.save();
+        c.translate(fx+direction*(travel-.5)*15,fy+(travel-.5)*5);
+        c.scale(1.032,1.032);c.translate(-fx,-fy);
+        drawPlane(c,image,far);
+        sky(c,index,t);c.restore();
+
+        drawPlane(c,image,middle);
         c.save();c.beginPath();c.rect(0,0,960,540);c.clip();
-        shots[index](c,t,image);c.restore();
-        const length=(opening.scenes[index+1]?.start??opening.duration)-opening.scenes[index].start;
+        shots[index](c,t,image,layers?.cast);c.restore();
+
+        // A borda próxima atravessa uma distância maior e pode encobrir a ação.
+        c.save();
+        const edgeX=index===5 ? 960 : 0;
+        const edgeY=index===1 ? 0 : 540;
+        c.translate(edgeX+direction*travel*7,edgeY+travel*3);
+        const nearScale=1+.11*travel;
+        c.scale(nearScale,nearScale);c.translate(-edgeX,-edgeY);
+        drawPlane(c,image,near);
+        c.restore();
         const fade=Math.max(clamp(1-t/.8),clamp(1-(length-t)/(index===5?1.2:.7)));
         c.setTransform(1,0,0,1,0,0);
         if(fade){c.fillStyle='rgba(8,10,21,'+fade+')';c.fillRect(0,0,w,h);}
