@@ -74,7 +74,9 @@
         film(ctx, canvas, i, running || time ? time-opening.scenes[i].start : 2,
             entry?.ready ? entry.img : null);
         const cue = opening.cues.find(([from,to]) => time >= from && time < to);
-        const text = cue?.[2] || '';
+        const card = opening.intertitles.find(([from,to]) => time >= from && time < to);
+        subtitle.classList.toggle('intertitle', Boolean(card));
+        const text = cue?.[2] || card?.[2] || '';
         if (subtitle.textContent !== text) subtitle.textContent = text;
     }
     function resize() {

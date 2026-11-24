@@ -9,3 +9,4 @@ button,a {color:inherit;background:#10151fd9;border:1px solid #ccb78980;border-r
 nav {position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;gap:.5em;font:14px system-ui,sans-serif}
 #subtitle {position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:82%;margin:0;padding:.32em .75em;border-radius:3px;background:#070b12d9;text-align:center;font:500 clamp(15px,2.3vw,25px)/1.4 system-ui,sans-serif;color:white;pointer-events:none}
 #subtitle:empty {display:none}
+#subtitle.intertitle {font-family:Georgia,serif;color:#fff0cb}
