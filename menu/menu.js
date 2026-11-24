@@ -116,16 +116,11 @@ window.continueGame = function () {
 
 window.startNewGame = function () {
     if (!setSave('eldoria_session_intent', 'new')) {
-        showToast('Não foi possível iniciar o salvamento.');
+        showToast('Erro ao iniciar novo jogo.');
         return;
     }
 
-    showScreen('screen-loading');
-
-    // Carregamento rápido: 0,1 segundo.
-    setTimeout(() => {
-        window.location.href = 'game/game.html';
-    }, 100);
+    window.location.href = 'cutscene/index.html';
 };
 
 // ==========================================
