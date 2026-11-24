@@ -9,6 +9,20 @@
     const subtitle = document.querySelector('#subtitle');
     const skip = document.querySelector('#skip');
     let inset;
+    // Os WebP comprimidos chegam junto com a página. Só as tomadas em uso viram imagens.
+    function readPackedArt() {
+        const pack = document.getElementById('artes-locais');
+        if (!pack) return {};
+        try {
+            return JSON.parse(pack.textContent);
+        } catch (error) {
+            console.warn('[Eldoria] Pacote ilegível. Usando os arquivos WebP.', error);
+            return {};
+        } finally {
+            pack.remove();
+        }
+    }
+    const art = readPackedArt();
     const images = new Map();
     const tracks = [];
     let running = false, disposed = false, muted = false;
@@ -45,7 +59,7 @@
         if (!shot || images.has(index)) return;
         const pending = new Set([shot.art]);
         if (shot.wings) pending.add(shot.wings);
-        const entry = { ready: false, error: '' };
+        const entry = { ready: false, error: '', pending };
         images.set(index, entry);
         function fail(path, reason) {
             if (disposed || images.get(index) !== entry || entry.error) return;
@@ -54,13 +68,13 @@
             console.error('[Eldoria] Cena ' + (index+1), entry.error);
             if (index === scene) paint();
         }
-        entry.timer = setTimeout(() => fail([...pending][0], 'sem resposta'), 15000);
+
         for (const path of [...pending]) {
             const img = new Image();
             const base = path === shot.art;
             entry[base ? 'img' : 'wings'] = img;
             img.onload = () => {
-                if (disposed || images.get(index) !== entry || entry.error) return;
+                if (disposed || images.get(index) !== entry) return;
                 try {
                     if (!img.naturalWidth || !img.naturalHeight) throw Error();
                     // onload + desenho real também funcionam em WebViews sem decode().
@@ -76,13 +90,23 @@
                 pending.delete(path);
                 if (pending.size) return;
                 clearTimeout(entry.timer);
+                entry.error = '';
                 entry.ready = true;
                 if (index === scene && !running) paint();
             };
-            img.onerror = () => fail(path, 'arquivo ausente ou inválido');
             const url = new URL(path, document.baseURI);
             if (retry && /^https?:$/.test(url.protocol)) url.searchParams.set('retry', Date.now());
-            img.src = url.href;
+            let embedded = Boolean(art[path]);
+            img.onerror = () => {
+                if (disposed || images.get(index) !== entry) return;
+                if (embedded) {
+                    embedded = false;
+                    img.src = url.href;
+                } else {
+                    fail(path, 'arquivo ausente ou inválido');
+                }
+            };
+            img.src = embedded ? 'data:image/webp;base64,' + art[path] : url.href;
         }
     }
     function release(entry) {
@@ -108,6 +132,14 @@
         }
         const entry = images.get(i);
         if (!entry.ready) {
+            // O prazo é da cena em exibição. A antecipação não consome o tempo de espera.
+            if (!entry.error && !entry.timer) {
+                entry.timer = setTimeout(() => {
+                    if (disposed || images.get(i) !== entry || entry.ready) return;
+                    entry.error = [...entry.pending][0] + ' (sem resposta)';
+                    paint();
+                }, 15000);
+            }
             if (running) {
                 running = false;
                 cancelAnimationFrame(frame);

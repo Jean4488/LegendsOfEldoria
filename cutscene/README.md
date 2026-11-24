@@ -18,6 +18,8 @@ Abertura de 78 segundos para jogar em paisagem. No menu, confirme **Novo Jogo** 
 4. No explorador do Acode, abra **LegendsOfEldoria → cutscene → index.html** e toque em **Prévia**. Reabra a prévia se já estava aberta. Confira o castelo antes de tocar em **Assistir à abertura**, a praça durante a ruptura e as sete chamas no santuário. A pintura do castelo já deve aparecer antes de iniciar. Para assistir até o fim ou usar **Pular**, prefira um perfil de teste: os dois caminhos entram na fase, que usa a intenção de sessão existente. Para verificar o fluxo do menu, abra o **Index.html** da raiz nesse perfil. Confirmar **Novo Jogo** usa o comportamento original de substituição de progresso.
 5. Para comparar com o navegador, execute `python -m http.server 8080 --directory /storage/emulated/0/LegendsOfEldoria` no Termux e abra `http://127.0.0.1:8080/cutscene/index.html`. Na mesma prévia que apresentar problema, abra também `art/scene-1.webp` relativo à pasta da cutscene. O erro do filme identifica o arquivo e permite tentar de novo ou pular. Para acessar checkpoints existentes, use a mesma origem e perfil usados para salvar.
 
+As seis pinturas e as duas margens também vêm embutidas no HTML, com os bytes dos WebP originais. No Acode, abrir uma nova cena não exige outro pedido de imagem ao servidor. O navegador prepara apenas a cena atual e a próxima. Se a prévia bloquear imagens embutidas, o carregador usa os WebP da pasta `art/`. Após editar uma pintura, execute `python tools/embutir-artes.py` na raiz antes de publicar a atualização.
+
 ## Storyboard e direção de som
 
 | Tempo | Plano e acontecimento | Som e corte |
