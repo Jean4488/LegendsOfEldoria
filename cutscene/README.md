@@ -2,6 +2,22 @@
 
 Abertura de 78 segundos para jogar em paisagem. No menu, confirme **Novo Jogo** e toque em **Assistir à abertura**. Esse segundo gesto libera o áudio no documento da cutscene no Android. **Pular** e o fim do filme abrem a fase atual. **Continuar** segue diretamente para o checkpoint. A casa em Brumavale marca o futuro início da infância. Quando essa fase existir, altere o destino do link `#skip` em `index.html`. O encerramento automático usa o mesmo destino.
 
+## Instalar a atualização no Termux e abrir no Acode
+
+1. Salve as abas abertas no Acode e baixe o arquivo [instalar-cutscene.py](../tools/instalar-cutscene.py) como arquivo original na pasta **Download** do celular.
+2. No Termux, execute os comandos abaixo. Na primeira configuração, conceda acesso ao armazenamento quando o Android solicitar.
+
+   ```sh
+   pkg install git python
+   termux-setup-storage
+   python /storage/emulated/0/Download/instalar-cutscene.py
+   ```
+
+   O script procura `/storage/emulated/0/LegendsOfEldoria`. Para outra pasta, passe o caminho entre aspas como argumento. O clone temporário usa a autenticação Git do Termux. Se o repositório privado pedir autenticação, configure sua conta no Termux (por exemplo, com `gh auth login` e `gh auth setup-git`) e rode o instalador novamente.
+3. Aguarde **Sucesso** e confira o commit informado. O instalador guarda cópias completas das pastas locais `cutscene/` (quando existente) e `menu/` em `~/eldoria-backups/`. Confere os arquivos com os objetos Git da branch e faz uma segunda comparação byte a byte após instalar. Atualiza os 15 arquivos de execução da abertura e o destino de `startNewGame` em `menu/menu.js`. Outros arquivos da pasta local ficam preservados. Um formato de menu desconhecido interrompe a instalação antes da cópia.
+4. No explorador do Acode, abra **LegendsOfEldoria → cutscene → index.html** e toque em **Prévia**. Reabra a prévia se já estava aberta. Confira o castelo antes de tocar em **Assistir à abertura**, a praça durante a ruptura e as sete chamas no santuário. Essa entrada permite conferir o filme diretamente. Para verificar o fluxo do menu, abra o **Index.html** da raiz em um perfil de teste: confirmar **Novo Jogo** usa o comportamento original de substituição de progresso.
+5. Para comparar com o navegador, execute `python -m http.server 8080 --directory /storage/emulated/0/LegendsOfEldoria` no Termux e abra `http://127.0.0.1:8080/cutscene/index.html`. Na mesma prévia que apresentar problema, abra também `art/scene-1.webp` relativo à pasta da cutscene. O erro do filme identifica o arquivo e permite tentar de novo ou pular. Para acessar checkpoints existentes, use a mesma origem e perfil usados para salvar.
+
 ## Storyboard e direção de som
 
 | Tempo | Plano e acontecimento | Som e corte |

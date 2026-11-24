@@ -4,6 +4,7 @@
     const ctx = canvas.getContext('2d', { alpha: false });
     const curtain = document.querySelector('#curtain');
     const play = document.querySelector('#play');
+    const status = document.querySelector('#art-status');
     const mute = document.querySelector('#mute');
     const subtitle = document.querySelector('#subtitle');
     const skip = document.querySelector('#skip');
@@ -39,38 +40,58 @@
     const score = audio(opening.score, musicVolume);
     const voice = audio(opening.narration, 1);
 
-    function load(index) {
-        if (!opening.scenes[index] || images.has(index)) return;
-        const img = new Image();
-        const entry = { img, ready: false };
+    function load(index, retry = false) {
+        const shot = opening.scenes[index];
+        if (!shot || images.has(index)) return;
+        const pending = new Set([shot.art]);
+        if (shot.wings) pending.add(shot.wings);
+        const entry = { ready: false, error: '' };
         images.set(index, entry);
-        const wings = opening.scenes[index].wings;
-        if (wings) {
-            entry.wings = new Image();
-            entry.wings.decoding = 'async';
-            entry.wings.src = wings;
+        function fail(path, reason) {
+            if (disposed || images.get(index) !== entry || entry.error) return;
+            clearTimeout(entry.timer);
+            entry.error = path + ' (' + reason + ')';
+            console.error('[Eldoria] Cena ' + (index+1), entry.error);
+            if (index === scene) paint();
         }
-        img.decoding = 'async';
-        img.onload = async () => {
-            try {
-                if (img.decode) await img.decode();
+        entry.timer = setTimeout(() => fail([...pending][0], 'sem resposta'), 15000);
+        for (const path of [...pending]) {
+            const img = new Image();
+            const base = path === shot.art;
+            entry[base ? 'img' : 'wings'] = img;
+            img.onload = () => {
+                if (disposed || images.get(index) !== entry || entry.error) return;
+                try {
+                    if (!img.naturalWidth || !img.naturalHeight) throw Error();
+                    // onload + desenho real também funcionam em WebViews sem decode().
+                    const sample = document.createElement('canvas');
+                    sample.width = 32;
+                    sample.height = 18;
+                    sample.getContext('2d').drawImage(img, 0, 0, 32, 18);
+                    if (base) entry.atmosphere = sample;
+                } catch {
+                    fail(path, 'imagem ilegível');
+                    return;
+                }
+                pending.delete(path);
+                if (pending.size) return;
+                clearTimeout(entry.timer);
                 entry.ready = true;
-                // Reserva atmosférica para telas que extrapolem até as margens pintadas.
-                entry.atmosphere = document.createElement('canvas');
-                entry.atmosphere.width = 32;
-                entry.atmosphere.height = 18;
-                entry.atmosphere.getContext('2d')?.drawImage(img,0,0,32,18);
-            } catch { /* Mantém o cenário procedural de reserva. */ }
-            if (!disposed && !running) paint();
-            if (!index) enable();
-        };
-        img.onerror = () => { if (!index) enable(); };
-        img.src = opening.scenes[index].art;
+                if (index === scene && !running) paint();
+            };
+            img.onerror = () => fail(path, 'arquivo ausente ou inválido');
+            const url = new URL(path, document.baseURI);
+            if (retry && /^https?:$/.test(url.protocol)) url.searchParams.set('retry', Date.now());
+            img.src = url.href;
+        }
     }
     function release(entry) {
-        entry.img.onload = entry.img.onerror = null;
-        entry.img.removeAttribute('src');
-        entry.wings?.removeAttribute('src');
+        clearTimeout(entry.timer);
+        for (const img of [entry.img, entry.wings]) {
+            if (!img) continue;
+            img.onload = img.onerror = null;
+            img.removeAttribute('src');
+        }
     }
     function paint() {
         let i = 0;
@@ -86,8 +107,26 @@
             if (running) load(i+1);
         }
         const entry = images.get(i);
+        if (!entry.ready) {
+            if (running) {
+                running = false;
+                cancelAnimationFrame(frame);
+                tracks.forEach(({el}) => el.pause());
+            }
+            curtain.hidden = false;
+            subtitle.textContent = '';
+            status.textContent = entry.error ? 'Falha na cena ' + (i+1) + ': ' + entry.error : '';
+            play.disabled = !entry.error;
+            play.textContent = entry.error ? 'Tentar novamente' : 'Carregando a cena ' + (i+1) + '…';
+            return;
+        }
+        if (!running) {
+            status.textContent = '';
+            play.disabled = false;
+            play.textContent = time ? 'Retomar abertura' : 'Assistir à abertura';
+        }
         film(ctx, canvas, i, running || time ? time-opening.scenes[i].start : 2,
-            entry?.ready ? entry.img : null, inset, entry);
+            entry.img, inset, entry);
         const cue = opening.cues.find(([from,to]) => time >= from && time < to);
         const card = opening.intertitles.find(([from,to]) => time >= from && time < to);
         subtitle.classList.toggle('intertitle', Boolean(card));
@@ -131,17 +170,11 @@
         };
         paint();
     }
-    function enable() {
-        if (disposed || running || time) return;
-        play.disabled = false;
-        play.textContent = 'Assistir à abertura';
-    }
     function dispose() {
         if (disposed) return;
         disposed = true;
         running = false;
         cancelAnimationFrame(frame);
-        clearTimeout(prepareTimeout);
         for (const {el} of tracks) { el.pause(); el.removeAttribute('src'); el.load(); }
         for (const entry of images.values()) release(entry);
         images.clear();
@@ -194,7 +227,7 @@
             if (voice && master === voice && score && !score.failed && score.el.readyState >= 2) align(score, time);
             paint();
         }
-        frame = requestAnimationFrame(tick);
+        if (running) frame = requestAnimationFrame(tick);
     }
     function start() {
         if (disposed || running) return;
@@ -222,6 +255,15 @@
         play.textContent = 'Retomar abertura';
     }
     play.addEventListener('click', async () => {
+        const entry = images.get(scene);
+        if (entry?.error) {
+            release(entry);
+            images.delete(scene);
+            load(scene, true);
+            paint();
+            return;
+        }
+        if (!entry?.ready) return;
         const firstPlay = !time;
         start();
         if (firstPlay && !document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -243,6 +285,5 @@
     document.addEventListener('visibilitychange', visibility);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
     observer?.observe(canvas);
-    const prepareTimeout = setTimeout(enable, 3000);
     resize();
 })();

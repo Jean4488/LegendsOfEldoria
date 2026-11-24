@@ -24,3 +24,6 @@ nav {position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(4px
 
 main[data-shot="2"] nav {left:50%;right:auto;transform:translateX(-50%)}
 main[data-shot="6"] nav {left:calc(8px + env(safe-area-inset-left));right:auto}
+
+#art-status {max-width:85%;margin:0 auto .7em;text-align:center}
+#art-status:empty {display:none}

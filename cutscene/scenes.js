@@ -256,8 +256,7 @@ const film = (() => {
             c.save();c.setTransform(back,0,0,back,(w-960*back)/2,(h-540*back)/2);
             c.drawImage(layers.atmosphere,0,0,960,540);c.restore();
         }
-        if(image)c.drawImage(image,0,0,960,540);
-        else {const g=c.createLinearGradient(0,0,0,540);g.addColorStop(0,index===5?'#e9ac79':'#232548');g.addColorStop(1,'#344c59');c.fillStyle=g;c.fillRect(0,0,960,540);}
+        c.drawImage(image,0,0,960,540);
         const wings=layers?.wings;
         if(extend && wings?.complete && wings.naturalWidth){
             // Atlas de duas margens de 208 × 720, com 32 px de transição na arte original.
