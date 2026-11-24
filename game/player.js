@@ -20,14 +20,14 @@ class Player {
         this.level = 1; this.inventory = [];
         this.equipped = { weapon: 'wooden_sword' };
 
-        this.sprites = {
-            idle: [], walk: [], jump: [], doublejump: [],
-            glide: [], attack: [], attack2: [], hurt: [], die: []
-        };
-        this.animLoaded = {};
-        for (const name of Object.keys(this.sprites)) this.animLoaded[name] = false;
+        this.sprites = {};
+        for (const [name, bounds] of Object.entries(heroFrameBounds)) {
+            this.sprites[name] = new Array(bounds.length);
+        }
+        // O pacote contém uma única sequência de espada para as duas etapas.
+        this.sprites.attack2 = this.sprites.attack;
         this.currentAnim = 'idle'; this.currentFrame = 0;
-        this.frameTimer = 0; this.globalScale = null;
+        this.frameTimer = 0;
         this.animationFPS = {
             idle: 16, walk: 12, jump: 24, doublejump: 24,
             glide: 12, attack: 12, attack2: 12, hurt: 10, die: 8
@@ -54,46 +54,74 @@ class Player {
         this.hasJumped = false;
         this.jumpConfig = { apexThreshold: 150 };
 
-        const analyzeImageBounds = (img, name, index) => {
-            img.bbox = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            if (ctx) {
+        this.globalScale = 75 / heroFrameBounds.idle[0][3];
+        this.measureLoading = new URLSearchParams(location.search).get('perf') === '1';
+    }
+
+    async loadFrame(name, index) {
+        const img = new Image();
+        const file = name + '_' + String(index + 1).padStart(2, '0') + '.png';
+        let timeout;
+        try {
+            await new Promise((resolve, reject) => {
+                const fail = () => reject(new Error('Falha ao carregar ' + file));
+                timeout = setTimeout(fail, 15000);
+                img.onerror = fail;
+                img.onload = () => {
+                    if (this.measureLoading) {
+                        performance.mark(file + '-carregado');
+                    }
+                    if (img.decode) img.decode().then(resolve, fail);
+                    else resolve();
+                };
+                img.src = '../assets/character/hero/frames/' + file;
+            });
+        } catch (error) {
+            img.removeAttribute('src');
+            throw error;
+        } finally {
+            clearTimeout(timeout);
+            img.onload = img.onerror = null;
+        }
+        if (this.measureLoading) {
+            performance.measure(file + '-espera-decode', file + '-carregado');
+        }
+        const [x, y, w, h] = heroFrameBounds[name][index];
+        img.bbox = { x, y, w, h };
+        this.sprites[name][index] = img;
+    }
+
+    async loadStartupFrames(onProgress) {
+        // Pose inicial e pose do começo da queda a partir do spawn.
+        const required = [['idle', 0], ['jump', 9]];
+        let done = 0;
+        onProgress(done, required.length);
+        await Promise.all(required.map(async ([name, index]) => {
+            await this.loadFrame(name, index);
+            onProgress(++done, required.length);
+        }));
+    }
+
+    async loadRemainingFrames() {
+        const pending = [];
+        for (const [name, bounds] of Object.entries(heroFrameBounds)) {
+            bounds.forEach((_, index) => {
+                if (!this.sprites[name][index]) pending.push({ name, index });
+            });
+        }
+        const worker = async () => {
+            while (pending.length) {
+                const active = this.currentAnim === 'attack2' ? 'attack' : this.currentAnim;
+                const next = pending.findIndex(frame => frame.name === active);
+                const [frame] = pending.splice(Math.max(0, next), 1);
                 try {
-                    ctx.drawImage(img, 0, 0);
-                    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-                    let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
-                    for (let py = 0; py < canvas.height; py++) {
-                        for (let px = 0; px < canvas.width; px++) {
-                            if (pixels[(py * canvas.width + px) * 4 + 3] > 10) {
-                                minX = Math.min(minX, px); minY = Math.min(minY, py);
-                                maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
-                            }
-                        }
-                    }
-                    if (maxX >= minX && maxY >= minY) {
-                        img.bbox = { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-                    }
-                } catch (_) { /* usa o tamanho integral se não conseguir ler pixels */ }
-            }
-            if (name === 'idle' && index === 1 && img.bbox.h > 0) {
-                this.globalScale = 75 / img.bbox.h;
+                    await this.loadFrame(frame.name, frame.index);
+                } catch (error) {
+                    console.warn('[Eldoria]', error.message);
+                }
             }
         };
-        const loadAnimation = (name, index = 1) => {
-            const img = new Image();
-            const number = String(index).padStart(2, '0');
-            img.onload = () => {
-                analyzeImageBounds(img, name, index);
-                this.sprites[name].push(img);
-                loadAnimation(name, index + 1);
-            };
-            img.onerror = () => { this.animLoaded[name] = true; };
-            img.src = '../assets/character/hero/frames/' + name + '_' + number + '.png';
-        };
-        for (const name of Object.keys(this.sprites)) loadAnimation(name);
+        await Promise.all([worker(), worker(), worker()]);
     }
 
     takeDamage(amount, knockbackDir = 1) {
@@ -256,7 +284,6 @@ class Player {
             advances++;
         }
         if (this.frameTimer >= frameDuration) this.frameTimer %= frameDuration;
-        if (!this.animLoaded[this.currentAnim]) return;
         const frames = this.sprites[this.currentAnim];
         if (!frames || !frames.length) return;
 
@@ -350,11 +377,22 @@ class Player {
         } else ctx.translate(this.x, this.y);
 
         const frames = this.sprites[this.currentAnim];
-        const img = frames ? frames[this.currentFrame] : null;
+        let pose = this.currentAnim;
+        let img = frames[this.currentFrame];
+        if (!img) {
+            // Enquanto decodifica, usa o quadro disponível mais próximo da mesma ação.
+            for (let distance = 1; distance < frames.length && !img; distance++) {
+                img = frames[this.currentFrame - distance] || frames[this.currentFrame + distance];
+            }
+            if (!img) {
+                pose = 'idle';
+                img = this.sprites.idle[0];
+            }
+        }
         if (img && img.complete && img.naturalWidth > 0 && img.bbox) {
-            const settings = this.animSettings[this.currentAnim];
+            const settings = this.animSettings[pose];
             let scale, drawX, drawY;
-            if (this.currentAnim === 'jump') {
+            if (pose === 'jump') {
                 // Dimensões dos PNGs de Jump: 445 x 223.
                 // Escala e âncora constantes evitam variação de tamanho entre quadros.
                 scale = 75 / 195;
@@ -366,7 +404,7 @@ class Player {
                 // Mantém exatamente o comportamento anterior de Idle/Walk/etc.
                 const baseScale = this.globalScale ||
                     settings.targetHeight / Math.max(1, img.bbox.h);
-                scale = baseScale * (this.animScale[this.currentAnim] || 1);
+                scale = baseScale * (this.animScale[pose] || 1);
                 if (settings.customScale != null) scale = settings.customScale;
                 const centerX = (img.bbox.x + img.bbox.w / 2) * scale;
                 const bottomY = (img.bbox.y + img.bbox.h) * scale;

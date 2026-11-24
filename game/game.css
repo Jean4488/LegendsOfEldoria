@@ -86,3 +86,20 @@ body, html {
 .disabled {
     opacity: 0.3;
 }
+
+#stage-loading:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 101;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 1rem;
+    color: white;
+    background: #181510;
+    font: 1rem sans-serif;
+}
+
+#stage-progress { width: min(16rem, 75vw); }
+#stage-loading[data-failed] progress { display: none; }
+#stage-loading button { padding: .6rem 1rem; }

@@ -38,6 +38,7 @@
 // 1. CANVAS
 // ==========================================
 
+performance.mark('eldoria-canvas-inicio');
 const canvas = /** @type {HTMLCanvasElement} */ (
     document.getElementById('gameCanvas')
 );
@@ -50,6 +51,8 @@ if (!ctx) {
 
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
+
+performance.measure('eldoria-canvas', 'eldoria-canvas-inicio');
 
 let previousHeight = canvas.height;
 
@@ -787,4 +790,27 @@ function gameLoop(timestamp) {
 // 16. INICIAR O JOGO
 // ==========================================
 
-requestAnimationFrame(gameLoop);
+async function startStage() {
+    const panel = document.getElementById('stage-loading');
+    const progress = document.getElementById('stage-progress');
+    const status = document.getElementById('stage-status');
+    try {
+        await player.loadStartupFrames((done, total) => {
+            if (panel.dataset.failed) return;
+            progress.max = total;
+            progress.value = done;
+            status.textContent = 'Carregando sprites iniciais: ' + done + '/' + total;
+        });
+        requestAnimationFrame(timestamp => {
+            lastTime = timestamp;
+            gameLoop(timestamp);
+            panel.hidden = true;
+            performance.mark('eldoria-fase-jogavel');
+            player.loadRemainingFrames();
+        });
+    } catch (error) {
+        showStageError(error.message + '. Tente novamente.');
+    }
+}
+
+startStage();
