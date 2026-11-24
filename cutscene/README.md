@@ -46,4 +46,18 @@ Para trocar a voz, substitua `audio/narracao.mp3` e ajuste `opening.cues` ao nov
 5. Teste **Pular** antes de iniciar, no meio e no fim. Assista uma vez até o fim. Confirme que a fase abre uma única vez e que o carregador otimizado continua ativo. Em outro perfil de teste com checkpoint, **Continuar** deve abrir a fase sem passar pelo filme.
 6. Com a gravação fornecida, confira as treze legendas com fones de ouvido. Verifique inteligibilidade sobre os impactos e as sete notas. Em aparelho de entrada, use o painel Performance do Chrome remoto para verificar quedas de quadros, memória ao trocar de cena e redução do uso após sair.
 
+## Enquadramento e tela cheia
+
+Cada plano tem um foco e um retângulo protegido no palco de 960 × 540. A câmera usa escala uniforme e limita o corte considerando o espaço das legendas e os recortes do dispositivo. A mesma transformação posiciona a pintura, as figuras, os feixes, a cornija que cobre os pés dos habitantes e o tremor. Na praça e no santuário, dois atlas WebP acrescentam paisagem nas laterais quando a composição pede mais largura. Ao substituir essas pinturas, revise também `art/margens-2.webp` e `art/margens-4.webp`. Cada metade do atlas mede 208 × 720 e inclui 32 pixels de sobreposição na pintura central.
+
+O botão **Assistir à abertura** inicia o áudio e pede tela cheia no mesmo toque. Para revisar o modo de janela, saia da tela cheia durante o filme. Gire o aparelho e volte à orientação horizontal durante uma fala. O tamanho do Canvas e o enquadramento acompanham a tela enquanto a mesma faixa de voz segue tocando.
+
+### Capturas e cobertura da revisão
+
+As colunas mostram os mesmos instantes em 1920 × 1080 e 2400 × 1080. A imagem de revisão fica fora dos recursos carregados pelo filme.
+
+![Comparação das seis cenas em 16:9 e 20:9](revisao/enquadramento.webp)
+
+No Chromium com emulação móvel a 3 pixels físicos por pixel CSS, a revisão cobriu 1920, 2160, 2340, 2400 e 2520 pixels de largura por 1080 de altura. Foram verificados o vale aos 8 s, a ruptura aos 23 s, os magos aos 39 s, as sete chamas aos 55 s, a ruína aos 62 s e Brumavale aos 73 s. O teste adicional em 480 × 270 pixels CSS com recortes simulados verificou as treze falas e as três cartelas em até duas linhas. No aparelho físico, conferir em especial a câmera frontal, a barra de navegação do sistema e a solicitação de tela cheia na prévia do Acode.
+
 O desenho tem limite de 30 quadros/s e de 1280 × 720 pixels de superfície. O carregador conserva a pintura atual e antecipa a seguinte. Os arquivos da abertura só são solicitados dentro da cutscene.

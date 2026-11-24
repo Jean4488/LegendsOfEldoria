@@ -5,9 +5,9 @@ const opening = {
     score: 'audio/vigilia.mp3',
     scenes: [
         { start: 0, art: 'art/scene-1.webp' },
-        { start: 15.3, art: 'art/scene-2.webp' },
+        { start: 15.3, art: 'art/scene-2.webp', wings: 'art/margens-2.webp' },
         { start: 32.2, art: 'art/scene-3.webp' },
-        { start: 44.6, art: 'art/scene-4.webp' },
+        { start: 44.6, art: 'art/scene-4.webp', wings: 'art/margens-4.webp' },
         { start: 57, art: 'art/scene-5.webp' },
         { start: 66.5, art: 'art/scene-6.webp' }
     ],

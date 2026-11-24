@@ -1,12 +1,26 @@
 * {box-sizing:border-box}
 html,body,main {width:100%;height:100%;margin:0;overflow:hidden;background:#080c16;color:#fff6da}
-main {position:relative;font-family:Georgia,serif}
+main {
+    position:relative;font-family:Georgia,serif;
+    padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+            max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+}
 canvas {position:absolute;width:100%;height:100%;inset:0}
 #curtain {position:absolute;inset:0;display:grid;align-content:center;justify-items:center;background:linear-gradient(0deg,#070a14ba,#1013295c);text-align:center}
 #curtain[hidden] {display:none}
 h1 {font-weight:normal;font-size:clamp(30px,6vw,76px);margin:0 0 .4em;text-shadow:0 2px 18px #050612}
-button,a {color:inherit;background:#10151fd9;border:1px solid #ccb78980;border-radius:4px;padding:.6em 1em;min-height:40px;font:inherit;cursor:pointer;text-decoration:none}
-nav {position:absolute;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));display:flex;gap:.5em;font:14px system-ui,sans-serif}
-#subtitle {position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:82%;margin:0;padding:.32em .75em;border-radius:3px;background:#070b12d9;text-align:center;font:500 clamp(15px,2.3vw,25px)/1.4 system-ui,sans-serif;color:white;pointer-events:none}
+button,a {color:inherit;background:#10151fd9;border:1px solid #ccb78980;border-radius:4px;padding:.6em 1em;min-height:44px;font:inherit;cursor:pointer;text-decoration:none}
+nav {position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(4px + env(safe-area-inset-top));display:flex;gap:.5em;font:14px system-ui,sans-serif}
+#subtitle {
+    position:absolute;bottom:calc(6px + env(safe-area-inset-bottom));
+    left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));
+    width:fit-content;max-width:min(68ch,calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    margin:0 auto;padding:.22em .65em;border-radius:3px;background:#070b12d9;
+    text-align:center;text-wrap:balance;font:500 clamp(15px,2.4vmin,25px)/1.3 system-ui,sans-serif;
+    color:white;pointer-events:none
+}
 #subtitle:empty {display:none}
 #subtitle.intertitle {font-family:Georgia,serif;color:#fff0cb}
+
+main[data-shot="2"] nav {left:50%;right:auto;transform:translateX(-50%)}
+main[data-shot="6"] nav {left:calc(8px + env(safe-area-inset-left));right:auto}

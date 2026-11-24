@@ -99,7 +99,7 @@ const film = (() => {
         for(const [x,y] of sparks)oval(c,x,y,1.3,1,'#dddaff');
         c.restore();
     }
-    function breach(c,t) {
+    function breach(c,t,image) {
         crack(c,t,1);
         const open=clamp((t-1.2)/3.4);
         glow(c,480,140,235,'rgba(131,71,255,'+open*.29+')');
@@ -108,7 +108,19 @@ const film = (() => {
             const fall=fract(t*.16+seed(i)),x=210+seed(i+10)*540+sin(fall*5+i)*13,y=100+fall*330;
             c.fillStyle='rgba(199,187,255,'+(open*(1-fall))+')';c.fillRect(x,y,1.6,3.6);
         }
-        for(let i=0;i<5;i++) walker(c,540+i*41-clamp((t-3)/10)*280,476+sin(i)*7,1.1,t*(t<3?1:10)+i);
+        // A arcada de pedra liga as fachadas atrás da fonte. A cornija sobe à esquerda.
+        const parapet = x => 469+(x-405)*.073;
+        for(let i=0;i<5;i++){
+            const x=468+i*15-clamp((t-3)/10)*65;
+            walker(c,x,parapet(x)+1.2,.58,t*(t<3?1:10)+i);
+        }
+        if(image){
+            // A face da cornija cobre a parte inferior dos pés, inclusive durante o tremor.
+            c.save();c.beginPath();
+            c.moveTo(395,parapet(395));c.lineTo(542,parapet(542));
+            c.lineTo(542,483);c.lineTo(395,483);c.closePath();c.clip();
+            c.drawImage(image,0,0,960,540);c.restore();
+        }
     }
     function mage(c,x,y,size,t,i) {
         c.save(); c.translate(x,y); c.scale(size,size);
@@ -122,6 +134,7 @@ const film = (() => {
         line(c,[[5,-41],[13,-32-lift*7],hand],'#4c435f',7);
         oval(c,...hand,2.8,3,'#d8b69e'); glow(c,...hand,14+4*sin(t*3), '#87d8fec0');
         c.restore();
+        return [x+hand[0]*size,y+hand[1]*size];
     }
     function resistance(c,t) {
         const repel=clamp((t-6)/3);
@@ -131,7 +144,8 @@ const film = (() => {
             for(let j=8;j>=0;j--)pts.push([head+j*26,y+sin(t*2+i+j*.7)*(9+j)]);
             pts.push([1000,y+36]);shape(c,pts,'#21162f92');
         }
-        for(let i=0;i<3;i++) mage(c,250+i*118,440-i*12,1.04+i*.09,t,i);
+        const hands=[];
+        for(let i=0;i<3;i++) hands.push(mage(c,250+i*118,410-i*6,1.04+i*.09,t,i));
         const pulse=clamp((t-3)/3);
         c.save();c.globalAlpha=pulse;c.translate(573,354);c.rotate(t*.35);
         for(let i=0;i<2;i++){
@@ -142,7 +156,11 @@ const film = (() => {
         }
         c.restore();
         if(pulse) for(let j=0;j<3;j++){
-            const pts=[];for(let i=0;i<=25;i++)pts.push([277+j*118+(573-277-j*118)*i/25,383-j*14+(354-383+j*14)*i/25+sin(i*.5-t*6+j)*5]);
+            const [x,y]=hands[j], pts=[];
+            for(let i=0;i<=25;i++){
+                const f=i/25;
+                pts.push([x+(573-x)*f,y+(354-y)*f+sin(i*.5-t*6+j)*5*sin(f*Math.PI)]);
+            }
             line(c,pts,'rgba(156,215,255,'+pulse*.8+')',2);
         }
     }
@@ -193,25 +211,64 @@ const film = (() => {
             const x=105+t*19+i*19,y=120-i*5+sin(t+i)*3,w=sin(t*6+i)*4;
             line(c,[[x-5,y+w],[x,y],[x+5,y+w]],'#48424b',1.4);
         }
-        walker(c,320+t*2.7,440,.77,t*4);walker(c,392-t*2,432,.65,t*3+1);branches(c,t,true);
+        const road = x => 386+(x-290)*.38;
+        const a=296+t*2.7,b=379-t*2;
+        walker(c,a,road(a),.77,t*4);walker(c,b,road(b),.65,t*3+1);branches(c,t,true);
     }
     const shots=[valley,breach,resistance,beacons,ruins,village];
-    return function draw(c,canvas,index,t,image){
-        const w=canvas.width,h=canvas.height,s=Math.min(w/960,h/540);
-        c.setTransform(1,0,0,1,0,0);c.fillStyle='#070a11';c.fillRect(0,0,w,h);
-        c.setTransform(s,0,0,s,(w-960*s)/2,(h-540*s)/2);
-        c.save();c.beginPath();c.rect(0,0,960,540);c.clip();
-        c.save();
+    // Foco óptico e caixa narrativa (esquerda, topo, direita, base) no espaço da pintura.
+    const frames = [
+        {focus:[390,240], safe:[80,65,760,380]},    // castelo, ponte e guardas
+        {focus:[475,220], safe:[142,56,817,484]},   // fissura, ramos e arcada
+        {focus:[426,337], safe:[204,264,692,425]},  // três magos, mãos e selo
+        {focus:[480,300], safe:[107,58,846,460]},   // fissura e sete braseiros
+        {focus:[646,255], safe:[92,78,894,385]},    // arco e chama solitária
+        {focus:[626,304], safe:[180,84,760,441]}    // vila, caminho e casa
+    ];
+
+    function translation(preferred, length, pixels, low, high) {
+        // Prioriza a área segura. Quando há espaço, mantém também a borda da arte fora da tela.
+        const a=Math.max(low,Math.min(0,pixels-length));
+        const b=Math.min(high,Math.max(0,pixels-length));
+        if(a<=b) return Math.max(a,Math.min(b,preferred));
+        return Math.max(low,Math.min(high,preferred));
+    }
+
+    return function draw(c,canvas,index,t,image,inset,layers){
+        const w=canvas.width,h=canvas.height;
+        const [fx,fy]=frames[index].focus, [left,top,right,bottom]=frames[index].safe;
+        const {l,r,u,d}=inset;
+        const wide=w/h>=960/540;
+        const fit=wide ? w/960 : Math.min(w/960,h/540);
         const zoom=1+Math.min(t,15)*(index===5?.012:.003);
-        const shake=index===1?Math.exp(-4*Math.abs(t-4.5))*4:0;
-        const ax=index===5?631:480,ay=index===5?325:275;
-        c.translate(ax*(1-zoom)+sin(t*64)*shake,ay*(1-zoom)+cos(t*58)*shake);c.scale(zoom,zoom);
+        const s=Math.min(fit*zoom,(w-l-r)/(right-left),(h-u-d)/(bottom-top));
+        const shake=index===1?Math.exp(-4*Math.abs(t-4.5))*4*s:0;
+        const x=translation((w-960*s)*fx/960+sin(t*64)*shake,960*s,w,l-left*s,w-r-right*s);
+        const y=translation((h-540*s)*fy/540+cos(t*58)*shake,540*s,h,u-top*s,h-d-bottom*s);
+        c.setTransform(1,0,0,1,0,0);
+        c.fillStyle='#101520';c.fillRect(0,0,w,h);
+        c.setTransform(s,0,0,s,x,y);
+
+        const extend=wide && (x>.5 || x+960*s<w-.5 || y>.5 || y+540*s<h-.5);
+        if(extend && layers?.atmosphere){
+            // Fundo suave somente onde o aparelho ultrapassa a pintura.
+            const back=Math.max(w/960,h/540);
+            c.save();c.setTransform(back,0,0,back,(w-960*back)/2,(h-540*back)/2);
+            c.drawImage(layers.atmosphere,0,0,960,540);c.restore();
+        }
         if(image)c.drawImage(image,0,0,960,540);
         else {const g=c.createLinearGradient(0,0,0,540);g.addColorStop(0,index===5?'#e9ac79':'#232548');g.addColorStop(1,'#344c59');c.fillStyle=g;c.fillRect(0,0,960,540);}
-        shots[index](c,t);c.restore();
+        const wings=layers?.wings;
+        if(extend && wings?.complete && wings.naturalWidth){
+            // Atlas de duas margens de 208 × 720, com 32 px de transição na arte original.
+            if(x>0)c.drawImage(wings,0,0,208,720,-132,0,156,540);
+            if(x+960*s<w)c.drawImage(wings,208,0,208,720,936,0,156,540);
+        }
+        c.save();c.beginPath();c.rect(0,0,960,540);c.clip();
+        shots[index](c,t,image);c.restore();
         const length=(opening.scenes[index+1]?.start??opening.duration)-opening.scenes[index].start;
         const fade=Math.max(clamp(1-t/.8),clamp(1-(length-t)/(index===5?1.2:.7)));
-        if(fade){c.fillStyle='rgba(8,10,21,'+fade+')';c.fillRect(0,0,960,540);}
-        c.restore();
+        c.setTransform(1,0,0,1,0,0);
+        if(fade){c.fillStyle='rgba(8,10,21,'+fade+')';c.fillRect(0,0,w,h);}
     };
 })();

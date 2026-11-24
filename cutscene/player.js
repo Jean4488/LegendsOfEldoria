@@ -7,6 +7,7 @@
     const mute = document.querySelector('#mute');
     const subtitle = document.querySelector('#subtitle');
     const skip = document.querySelector('#skip');
+    let inset;
     const images = new Map();
     const tracks = [];
     let running = false, disposed = false, muted = false;
@@ -43,11 +44,22 @@
         const img = new Image();
         const entry = { img, ready: false };
         images.set(index, entry);
+        const wings = opening.scenes[index].wings;
+        if (wings) {
+            entry.wings = new Image();
+            entry.wings.decoding = 'async';
+            entry.wings.src = wings;
+        }
         img.decoding = 'async';
         img.onload = async () => {
             try {
                 if (img.decode) await img.decode();
                 entry.ready = true;
+                // Reserva atmosférica para telas que extrapolem até as margens pintadas.
+                entry.atmosphere = document.createElement('canvas');
+                entry.atmosphere.width = 32;
+                entry.atmosphere.height = 18;
+                entry.atmosphere.getContext('2d')?.drawImage(img,0,0,32,18);
             } catch { /* Mantém o cenário procedural de reserva. */ }
             if (!disposed && !running) paint();
             if (!index) enable();
@@ -58,12 +70,15 @@
     function release(entry) {
         entry.img.onload = entry.img.onerror = null;
         entry.img.removeAttribute('src');
+        entry.wings?.removeAttribute('src');
     }
     function paint() {
         let i = 0;
         while (opening.scenes[i+1] && time >= opening.scenes[i+1].start) i++;
         if (scene !== i) {
             scene = i;
+            // Na ruptura, o centro superior fica acima da fenda. Na vila, a chaminé fica à direita.
+            canvas.parentElement.dataset.shot = String(i+1);
             for (const [k, entry] of images) {
                 if (k < i || k > i+1) { release(entry); images.delete(k); }
             }
@@ -72,17 +87,48 @@
         }
         const entry = images.get(i);
         film(ctx, canvas, i, running || time ? time-opening.scenes[i].start : 2,
-            entry?.ready ? entry.img : null);
+            entry?.ready ? entry.img : null, inset, entry);
         const cue = opening.cues.find(([from,to]) => time >= from && time < to);
         const card = opening.intertitles.find(([from,to]) => time >= from && time < to);
         subtitle.classList.toggle('intertitle', Boolean(card));
         const text = cue?.[2] || card?.[2] || '';
         if (subtitle.textContent !== text) subtitle.textContent = text;
     }
+    function captionReserve() {
+        // Só ao redimensionar. Mede a fala mais larga em cada fonte, inclusive com recortes.
+        const original = subtitle.textContent;
+        const wasCard = subtitle.classList.contains('intertitle');
+        let reserve = 0;
+        for (const group of [opening.cues, opening.intertitles]) {
+            subtitle.classList.toggle('intertitle', group === opening.intertitles);
+            const style = getComputedStyle(subtitle);
+            ctx.font = style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+            let longest = '', width = 0;
+            for (const [,,text] of group) {
+                const measured = ctx.measureText(text).width;
+                if (measured > width) { longest = text; width = measured; }
+            }
+            subtitle.textContent = longest;
+            reserve = Math.max(reserve, subtitle.offsetHeight + parseFloat(style.bottom));
+        }
+        subtitle.textContent = original;
+        subtitle.classList.toggle('intertitle', wasCard);
+        return reserve + 3;
+    }
     function resize() {
-        const scale = Math.min(devicePixelRatio || 1, 1280/innerWidth, 720/innerHeight);
-        canvas.width = Math.max(1, Math.round(innerWidth*scale));
-        canvas.height = Math.max(1, Math.round(innerHeight*scale));
+        if (disposed) return;
+        const {width,height} = canvas.getBoundingClientRect();
+        if (!width || !height) return;
+        const scale = Math.min(devicePixelRatio || 1, 1280/width, 720/height);
+        canvas.width = Math.max(1, Math.round(width*scale));
+        canvas.height = Math.max(1, Math.round(height*scale));
+        const safe = getComputedStyle(document.querySelector('main'));
+        inset = {
+            l: parseFloat(safe.paddingLeft)*scale,
+            r: parseFloat(safe.paddingRight)*scale,
+            u: parseFloat(safe.paddingTop)*scale,
+            d: captionReserve()*scale
+        };
         paint();
     }
     function enable() {
@@ -99,6 +145,7 @@
         for (const {el} of tracks) { el.pause(); el.removeAttribute('src'); el.load(); }
         for (const entry of images.values()) release(entry);
         images.clear();
+        observer?.disconnect();
         window.removeEventListener('resize', resize);
         document.removeEventListener('visibilitychange', visibility);
         canvas.width = canvas.height = 1;
@@ -174,7 +221,15 @@
         play.disabled = false;
         play.textContent = 'Retomar abertura';
     }
-    play.addEventListener('click', start);
+    play.addEventListener('click', async () => {
+        const firstPlay = !time;
+        start();
+        if (firstPlay && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+            try {
+                await document.documentElement.requestFullscreen();
+            } catch { /* A reprodução já iniciou no espaço disponível do navegador. */ }
+        }
+    });
     mute.addEventListener('click', () => {
         muted = !muted;
         tracks.forEach(({el}) => { el.muted = muted; });
@@ -186,6 +241,8 @@
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', visibility);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+    observer?.observe(canvas);
     const prepareTimeout = setTimeout(enable, 3000);
     resize();
 })();
