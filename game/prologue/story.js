@@ -1,13 +1,14 @@
 // Posições em frações da largura da pintura, independentes do aparelho.
 const houseStory = {
   tutorial: 'Use ← → ou A/D para andar. E examina e avança a conversa. Espaço pula.',
-  rooms: ['Quarto de Brumavale', 'Sala da lareira', 'Corredor do Limiar'],
+  rooms: ['Quarto de Brumavale', 'Sala da lareira', 'Corredor do Limiar', 'Brumavale · Largo do poço'],
   objectives: [
     'Explore o quarto',
     'Descubra por que a casa está tão silenciosa',
     'Investigue as sete marcas',
     'Siga a luz misteriosa',
-    'Encontre sua avó',
+    'Encontre seu avô',
+    'Uma manhã em Brumavale',
   ],
   objects: [
     ['bed', 0, 0.21, 'Cama'],
@@ -20,18 +21,17 @@ const houseStory = {
     ['door', 2, 0.86, 'Porta azul'],
   ],
   lines: {
-    realDoor: ['Vovó abriu o ferrolho. Ouço um carro de bois na rua.'],
+    realDoor: ['Vovô abriu o ferrolho. Ouço um carro de bois na rua.'],
     realMarks: [
       'Só sobraram manchas redondas na madeira. Como se alguém tivesse tirado um objeto daqui.',
-      'Tem uma fagulha bem na ponta da lenha. Estou olhando faz tempo. Ela não cai.',
     ],
     doorBack: [
       'O mesmo risco na madeira… Eu já passei por aqui!',
-      'A mesa debaixo do estandarte. Tinha alguma coisa ali quando eu passei?',
+      'O banco no corredor. Tinha alguma coisa ali quando eu passei?',
     ],
-    wake: ['Vovó…?', 'Já amanheceu?', 'Tem luz na janela. Vou dar uma olhada.'],
+    wake: ['Vô…?'],
     bed: [
-      'O cobertor ainda está quentinho. Vovó sempre dobra a ponta assim.',
+      'O cobertor ainda está quentinho. Vovó dobrava a ponta assim.',
       'Ontem escondi um botão de madeira debaixo do travesseiro. Ainda está aqui.',
     ],
     toy: [
@@ -47,12 +47,11 @@ const houseStory = {
       'Tem uma fagulha bem na ponta da lenha. Estou olhando faz tempo. Ela não cai.',
     ],
     table: [
-      'Três lugares, como sempre. Mas o pão está inteiro. Quem pôs a mesa?',
-      'Vovó sempre tira a pontinha pra mim antes de se sentar. Ela sabe que eu gosto da parte que estala.',
+      'Dois lugares postos. Mas o pão está inteiro. Quem pôs a mesa?',
+      'Vovô sempre tira a pontinha pra mim antes de se sentar. Ele sabe que eu gosto da parte que estala.',
     ],
     portrait: [
       'Vovô diz que ficou muito sério nesse retrato porque teve de ficar parado a tarde inteira.',
-      'O nariz está igualzinho. Ele sempre coça o nariz quando conta essa história.',
     ],
     doorQuiet: [
       'Antes de mexer nessa tranca, vou ver se alguém já preparou o café. A mesa está posta… e a lareira?',
@@ -67,15 +66,22 @@ const houseStory = {
       'Tem uma luz perto da porta. Parece que alguém me chama.',
     ],
     light: [['Voz distante', '… vem…'], 'Tem alguém aí…?'],
-    again: [['Avó', 'Meu querido, acordou? O café está quase pronto!'], 'Foi… um sonho?'],
+    again: [['Avô', 'Acordou, passarinho? Vem comer enquanto o pão está quente.']],
     realWindow: ['O passarinho pousou no beiral. Agora consigo ouvir o canto dele.'],
     realBed: ['Estou no mesmo lugar. Até a ponta do cobertor está dobrada.'],
     realFire: ['Agora sim. O fogo está crepitando, e tem cheiro de pão.'],
-    grandma: [
-      ['Avó', 'Vem, meu querido. Separei a pontinha do pão para você.'],
-      'Vovó… aí, perto da sua mão.',
-      ['Avó', 'Este pratinho? Aqui está.'],
-      'Debaixo dele… as mesmas sete marcas.',
+    grandpa: [
+      ['Avô', 'Segura o pão pra mim, que esta mão está cheia de farinha.'],
+      'Vô, esse risco na mesa…',
+      [
+        'Avô',
+        'Velha como eu, essa mesa. Vai até o largo? Escuta o poço cantar quando levantam o balde.',
+      ],
+    ],
+    well: [['Largo do poço', 'O balde bate na pedra. Um fio de água escapa pelo aro de madeira.']],
+    villager: [['Moradora', 'Devagar aí! Quando a corda estica, o balde espirra até no meu avental.']],
+    afterWell: [
+      ['Moradora', 'Ouviu? É o aro que canta. Teu avô reconheceria esse barulho lá da cozinha.'],
     ],
   },
 };

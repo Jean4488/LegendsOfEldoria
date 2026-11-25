@@ -9,7 +9,14 @@
   <main>
     <canvas aria-label="Interior da casa de Brumavale"></canvas>
     <header>
-      <small>CAPÍTULO I · A CASA DO LIMIAR</small><strong id="room"></strong><span id="quest" aria-live="polite"></span>
+      <small>CAPÍTULO I · A CASA DO LIMIAR</small><strong id="room"></strong>
+      <div class="vitals">
+        <span aria-hidden="true">♥</span>
+        <progress id="hp" aria-label="Vida" max="100" value="100"></progress>
+        <output id="life-count">100/100</output>
+        <button id="journal" aria-controls="quest">Diário</button>
+      </div>
+      <span id="quest" aria-live="polite"></span>
     </header>
     <a id="menu" href="../../Index.html">Menu</a>
     <section id="controls" aria-label="Controles">
@@ -19,13 +26,22 @@
       </div>
       <div><button id="use" disabled>Examinar</button><button id="jump">Pular</button></div>
     </section>
+    <aside id="thought" aria-live="polite" hidden></aside>
     <button id="speech" hidden><small></small><span></span><em>Avançar ›</em></button>
-    <section id="ending" hidden>
-      <small>CAPÍTULO I</small>
-      <h1>A Casa do Limiar</h1>
-      <p>Fim do capítulo. A vila de Brumavale continua em desenvolvimento.</p>
-      <a id="tech" href="../game.html">Ir à fase técnica</a>
-      <a href="../../Index.html">Voltar ao menu</a>
+    <section id="disc" hidden aria-label="Disco das sete marcas">
+      <small>NA MESA DO CORREDOR</small>
+      <p>Uma marca de luz. Um risco no aro.</p>
+      <div id="rim">
+        <span id="runes" aria-hidden="true"
+          ><i style="--n: 0">✧</i><i style="--n: 1">Ⅰ</i><i style="--n: 2">Ⅰ</i><i style="--n: 3">Ⅰ</i
+          ><i style="--n: 4">Ⅰ</i><i style="--n: 5">Ⅰ</i><i style="--n: 6">Ⅰ</i></span
+        >
+      </div>
+      <output id="angle"></output>
+      <div>
+        <button id="turn">Girar</button> <button id="fit">Encaixar</button>
+        <button id="leave">Soltar</button>
+      </div>
     </section>
     <p id="loading" role="status">Abrindo a casa…</p>
   </main>
@@ -33,5 +49,6 @@
   <script src="dialogue.js"></script>
   <script src="cast.js"></script>
   <script src="audio.js"></script>
+  <script src="vitals.js"></script>
   <script src="house.js"></script>
 </html>

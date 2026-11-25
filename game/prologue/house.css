@@ -148,3 +148,109 @@ em {
     serif;
   padding: 0.2em 0.5em;
 }
+.vitals {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #f1a18a;
+}
+.vitals progress {
+  width: 66px;
+  height: 8px;
+  accent-color: #c9614e;
+}
+.vitals button {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 2px 9px;
+  border: 0;
+  background: transparent;
+  color: #efd6a0;
+  font: 13px Georgia;
+}
+#quest {
+  max-width: 32ch;
+  font-size: 12px;
+}
+#speech {
+  border-left: 3px solid #d4ad66;
+  box-shadow: 0 4px 16px #100f1540;
+}
+#life-count {
+  color: #ebd2a6;
+  font: 10px system-ui;
+}
+#disc {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(88vw, 340px);
+  height: fit-content;
+  padding: 18px;
+  background: #212b2cf5;
+  border: 1px solid #b89562;
+  box-shadow: 0 8px 40px #151619;
+  text-align: center;
+}
+#rim {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 3px double #b89159;
+  background: radial-gradient(#66462b, #33291f);
+}
+#rim:before {
+  content: '▾';
+  position: absolute;
+  top: -15px;
+  color: #efd492;
+}
+#runes {
+  display: grid;
+  place-items: start center;
+  border: 3px dotted #a77e4b;
+  border-radius: 50%;
+  width: 66px;
+  height: 66px;
+  color: #9adffd;
+  transition: transform 0.18s;
+}
+#angle {
+  display: block;
+  margin: 8px;
+  color: #dfc99f;
+}
+#thought {
+  position: absolute;
+  bottom: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #292724df;
+  padding: 0.45em 0.85em;
+  border-radius: 5px;
+  color: #f6e5c5;
+  text-align: center;
+  pointer-events: none;
+}
+#runes {
+  position: relative;
+  border: 1px solid #ac8757;
+}
+#runes i {
+  position: absolute;
+  top: 2px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 28px;
+  transform-origin: 50% 100%;
+  transform: rotate(calc(var(--n) * 360deg / 7));
+  color: #cfae7a;
+  font: 15px Georgia;
+}
+#runes i:first-child {
+  color: #b3efff;
+}

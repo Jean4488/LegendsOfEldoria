@@ -32,3 +32,4 @@ main[data-shot="6"] nav {left:calc(8px + env(safe-area-inset-left));right:auto}
 
 #art-status {max-width:85%;margin:0 auto .7em;text-align:center}
 #art-status:empty {display:none}
+#mute[hidden]{display:none}
