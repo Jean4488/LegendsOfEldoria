@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>A Casa do Limiar · Legends of Eldoria</title
+  ><link rel="stylesheet" href="house.css" />
+  <main>
+    <canvas aria-label="Interior da casa de Brumavale"></canvas>
+    <header>
+      <small>CAPÍTULO I · A CASA DO LIMIAR</small><strong id="room"></strong><span id="quest" aria-live="polite"></span>
+    </header>
+    <a id="menu" href="../../Index.html">Menu</a>
+    <section id="controls" aria-label="Controles">
+      <div>
+        <button id="left" aria-label="Esquerda">‹</button
+        ><button id="right" aria-label="Direita">›</button>
+      </div>
+      <div><button id="use" disabled>Examinar</button><button id="jump">Pular</button></div>
+    </section>
+    <button id="speech" hidden><small></small><span></span><em>Avançar ›</em></button>
+    <section id="ending" hidden>
+      <small>CAPÍTULO I</small>
+      <h1>A Casa do Limiar</h1>
+      <p>Fim do capítulo. A vila de Brumavale continua em desenvolvimento.</p>
+      <a id="tech" href="../game.html">Ir à fase técnica</a>
+      <a href="../../Index.html">Voltar ao menu</a>
+    </section>
+    <p id="loading" role="status">Abrindo a casa…</p>
+  </main>
+  <script src="story.js"></script>
+  <script src="dialogue.js"></script>
+  <script src="cast.js"></script>
+  <script src="audio.js"></script>
+  <script src="house.js"></script>
+</html>

@@ -85,6 +85,11 @@ window.showToast = function (msg) {
 window.continueGame = function () {
     const saved = getSave('eldoria_save_data');
 
+    if (!saved && getSave('eldoria_prologue_v1')) {
+        window.location.href = 'game/prologue/index.html';
+        return;
+    }
+
     if (!saved) {
         showToast('Nenhum progresso salvo encontrado.');
         return;
