@@ -1,0 +1,18 @@
+[data-fullscreen] {
+  position: fixed;
+  z-index: 3;
+  top: max(4px, env(safe-area-inset-top));
+  right: max(6px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #eadbb7;
+  border: 0;
+  border-radius: 5px;
+  background: #1b2327a8;
+  font: 22px/1 system-ui;
+  cursor: pointer;
+}
+[data-fullscreen][hidden] {
+  display: none;
+}

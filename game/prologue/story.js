@@ -21,7 +21,7 @@ const houseStory = {
     ['door', 2, 0.86, 'Porta azul'],
   ],
   lines: {
-    realDoor: ['Vovô abriu o ferrolho. Ouço um carro de bois na rua.'],
+    realDoor: ['Vovô me chamou para o café. Vou passar na sala primeiro.'],
     realMarks: [
       'Só sobraram manchas redondas na madeira. Como se alguém tivesse tirado um objeto daqui.',
     ],

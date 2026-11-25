@@ -66,6 +66,7 @@ a {
   text-decoration: none;
   touch-action: none;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   min-height: 44px;
 }
 button:active {
@@ -253,4 +254,39 @@ em {
 }
 #runes i:first-child {
   color: #b3efff;
+}
+main:has([data-fullscreen]:not([hidden])) #menu {
+  right: calc(54px + env(safe-area-inset-right));
+}
+header {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 2px 8px;
+  max-width: calc(100% - 154px);
+}
+header > small {
+  display: none;
+}
+header strong {
+  font-size: clamp(13px, 3.4vmin, 18px);
+}
+.vitals {
+  gap: 3px;
+}
+.vitals progress {
+  width: 44px;
+}
+#quest {
+  grid-column: 1/-1;
+  padding-bottom: 4px;
+}
+.bedside #speech {
+  bottom: auto;
+  top: max(5px, env(safe-area-inset-top));
+  width: min(55%, 560px);
+}
+.bedside header {
+  visibility: hidden;
 }

@@ -8,7 +8,7 @@ const url = process.env.ELDORIA_URL || 'http://127.0.0.1:8104/';
   });
   try {
     await Promise.all(
-      [640, 800].map(async (width) => {
+      [640, 720, 800, 840].map(async (width) => {
         const p = await b.newPage({
           viewport: { width, height: 360 },
           deviceScaleFactor: 1.5,

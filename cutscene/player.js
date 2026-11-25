@@ -308,13 +308,7 @@
             return;
         }
         if (!entry?.ready) return;
-        const firstPlay = !time;
         start();
-        if (firstPlay && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-            try {
-                await document.documentElement.requestFullscreen();
-            } catch { /* A reprodução já iniciou no espaço disponível do navegador. */ }
-        }
     });
     mute.addEventListener('click', () => {
         for(const track of tracks){

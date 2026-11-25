@@ -47,7 +47,22 @@ O slot narrativo continua sendo `eldoria_prologue_v1`. Guarda cômodo, posição
 
 A arte de referência mostra cabeça grande em relação ao tronco infantil, cabelo castanho-acobreado volumoso com mechas em ponta, olhos escuros, pele clara com sombras quentes, camisa clara, colete e calça em tons terrosos, cinto e botas marrons. Os PNGs preservam a pintura, roupas, contornos e luz fornecidos. O instalador incluído no kit não é necessário para esta versão.
 
-O kit não contém poses desenhadas de sono, sentar, manipular o disco ou conjuntos de expressões faciais. O despertar usa composição e rotação da arte oficial. A revisão artística dessas poses e da aparência proposta do avô continua com Jean. As vozes do capítulo são texto. O som doméstico é produzido, sem gravações de campo. O largo é a primeira área externa. Novas ruas, história posterior, dano em combate e respawn infantil ficam para etapas futuras.
+O kit não contém poses desenhadas de sono, sentar, manipular o disco ou conjuntos de expressões faciais. O despertar usa três ilustrações suplementares baseadas no menino oficial, deitado, apoiado nos braços e sentado. Em seguida o menino usa os quadros oficiais para andar sobre o colchão e descer pela beira. As poses suplementares aguardam revisão de Jean. As vozes do capítulo são texto. O som doméstico é produzido, sem gravações de campo. O largo é a primeira área externa. Novas ruas, história posterior, dano em combate e respawn infantil ficam para etapas futuras.
+
+## Escala, interiores e tela cheia
+
+O palco usa 60 unidades por metro. A célula do menino mede 75 unidades e o avô usa 100. O enquadramento horizontal típico tem 380 unidades de altura visível. A física e as coordenadas de interação independem do DPR; o Canvas tem limite de 1280 × 720 pixels. Os saves conservam a posição horizontal proporcional dentro do cômodo.
+
+| Ambiente | Apoio, profundidade e passagem |
+| --- | --- |
+| Quarto | O menino começa com a cabeça sobre o travesseiro. Colchão, banquinho e baú têm superfícies físicas. A janela é a única vista sobre o exterior. A passagem iluminada conduz à sala. |
+| Sala | O banco tem faces laterais e assento a 37 unidades do chão. Lareira, retrato e mesa estão atrás da faixa de circulação. As soleiras permitem voltar ao quarto ou entrar no corredor. |
+| Corredor | O disco está na mesa junto à parede. A porta azul repete o corredor no Limiar. Depois do segundo despertar e da conversa com o avô, ela abre para o largo. |
+| Largo | Poço e casas ficam atrás da rua percorrida pelo menino e pelos moradores. O balde tem uma camada presa à corda. A porta azul retorna ao corredor. |
+
+As coordenadas ficam em `layout.js`. Os recursos `leito.webp`, `colcha.webp`, `banco.webp`, `balde.webp`, `passaro.webp` e `despertar.webp` são carregados no ambiente onde aparecem. O pássaro tem quatro desenhos, com voo curto e pouso no vão da janela da casa real.
+
+O menu, a abertura, a infância e a fase técnica usam `systems/display.js` e `systems/display.css`. Novo Jogo e Continuar solicitam tela cheia no gesto do jogador. Cada novo documento pode tentar novamente no primeiro gesto válido. A trava horizontal depende de suporte a `screen.orientation.lock`. Quando o navegador permite o recurso, o botão ⛶ oferece ativação manual. A saída de tela cheia recalcula o enquadramento.
 
 ## Validação
 
@@ -55,6 +70,8 @@ Com a raiz servida via HTTP e Playwright instalado no ambiente de desenvolviment
 
 ```sh
 ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/percurso.cjs
+ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/enquadramento.cjs /tmp/capturas-eldoria
+ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/portas.cjs
 ```
 
-Defina CHROMIUM_PATH para usar um Chromium já instalado. O teste percorre quarto, sala, corredor e largo em 640 × 360 e 800 × 360. No aparelho, conferir resposta simultânea dos polegares, escrita e retomada após trocar de aplicativo, volume dos passos em relação à voz da abertura, legibilidade ao sol e fluidez nas trocas de cômodo. A duração da primeira exploração e o desempenho físico são medições a fazer com Jean.
+Defina CHROMIUM_PATH para usar um Chromium já instalado. O teste percorre quarto, sala, corredor e largo em 16:9, 18:9, 20:9 e 21:9. No aparelho, conferir resposta simultânea dos polegares, escrita e retomada após trocar de aplicativo, volume dos passos em relação à voz da abertura, legibilidade ao sol e fluidez nas trocas de cômodo. A duração da primeira exploração e o desempenho físico são medições a fazer com Jean.

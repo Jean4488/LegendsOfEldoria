@@ -4,7 +4,9 @@
     name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover"
   />
-  <title>A Casa do Limiar · Legends of Eldoria</title
+  <script defer src="../../systems/display.js"></script>
+<link rel="stylesheet" href="../../systems/display.css">
+<title>A Casa do Limiar · Legends of Eldoria</title
   ><link rel="stylesheet" href="house.css" />
   <main>
     <canvas aria-label="Interior da casa de Brumavale"></canvas>
@@ -18,6 +20,7 @@
       </div>
       <span id="quest" aria-live="polite"></span>
     </header>
+<button data-fullscreen aria-label="Ativar tela cheia" title="Tela cheia" hidden>⛶</button>
     <a id="menu" href="../../Index.html">Menu</a>
     <section id="controls" aria-label="Controles">
       <div>
@@ -47,6 +50,7 @@
   </main>
   <script src="story.js"></script>
   <script src="dialogue.js"></script>
+  <script src="layout.js"></script>
   <script src="cast.js"></script>
   <script src="audio.js"></script>
   <script src="vitals.js"></script>

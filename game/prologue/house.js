@@ -10,11 +10,11 @@
   const $ = (id) => document.getElementById(id);
   const canvas = document.querySelector('canvas'),
     ctx = canvas.getContext('2d', { alpha: false });
-  const WIDTH = 1152,
-    HEIGHT = 252,
-    FLOOR = 238,
-    HALF_BODY = 11,
-    BED_X = 150;
+  const HEIGHT = houseLayout.viewHeight,
+    FLOOR = houseLayout.floor,
+    HALF_BODY = houseLayout.halfBody,
+    BED_X = 264;
+  let WIDTH = houseLayout.rooms[0].width;
   const key = 'eldoria_prologue_v1';
   const blank = () => ({
     stage: 0,
@@ -44,7 +44,13 @@
           ...blank(),
           stage: v.ended ? 5 : v.stage,
           room: v.room,
-          x: Math.max(HALF_BODY, Math.min(WIDTH - HALF_BODY, v.x)),
+          x: Math.max(
+            HALF_BODY,
+            Math.min(
+              houseLayout.rooms[v.room].width - HALF_BODY,
+              (v.x * houseLayout.rooms[v.room].width) / 1152,
+            ),
+          ),
           woke: v.woke === true,
           clues: ['fire', 'table'].filter((id) => Array.isArray(v.clues) && v.clues.includes(id)),
           seen: v.seen && typeof v.seen === 'object' ? v.seen : {},
@@ -56,9 +62,10 @@
     return blank();
   }
   const state = restore();
+  WIDTH = houseLayout.rooms[state.room].width;
   function save() {
     try {
-      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem(key, JSON.stringify({ ...state, x: (state.x * 1152) / WIDTH }));
     } catch {}
   }
   const life = createVitals(state.hp, (value) => {
@@ -89,7 +96,7 @@
     paints = [],
     L = houseStory.lines;
   let grounded = true;
-  let y = FLOOR,
+  let y = surfaceAt(houseLayout.rooms[state.room], state.x),
     vy = 0,
     facing = 1,
     cycle = 0,
@@ -104,7 +111,8 @@
     moving = false,
     disposed = false;
   let silentUntil = 0,
-    wakeTime = 1,
+    wakeTime = state.woke ? 3 : -1,
+    details = {},
     crossing = 0,
     child,
     elder,
@@ -112,8 +120,12 @@
     stride = 0,
     nextStep = 0,
     land = 0;
+  const insideObjects = [
+    ...houseStory.objects,
+    ...Object.entries(indoorDoors).map(([id, d]) => [id, d.from, 0, d.label]),
+  ];
   const realObjects = [
-    ...houseStory.objects.filter((o) => o[0] !== 'table'),
+    ...insideObjects.filter((o) => o[0] !== 'table'),
     ['grandpa', 1, 0.61, 'Avô'],
     ['home', 3, 0.06, 'Porta azul'],
     ['well', 3, 0.435, 'Poço'],
@@ -134,7 +146,8 @@
     const hint =
       state.stage === 1 && state.clues.length === 2 ? 'Experimente a porta azul' : hints[state.stage];
     $('quest').textContent = houseStory.objectives[state.stage] + ' · ' + hint;
-    $('controls').hidden = speech.active || !$('disc').hidden;
+    document.querySelector('main').classList.toggle('bedside', state.room === 0 && wakeTime < 2.5);
+    $('controls').hidden = (state.room === 0 && wakeTime < 2.5) || speech.active || !$('disc').hidden;
     if (state.stage === 1 && state.clues.length)
       $('quest').textContent +=
         ' · ' + state.clues.map((id) => (id === 'fire' ? 'fagulha imóvel' : 'pão intacto')).join(', ');
@@ -167,8 +180,10 @@
   function place(room, x) {
     const changed = room !== state.room;
     state.room = room;
+    WIDTH = houseLayout.rooms[room].width;
     state.x = x;
-    y = FLOOR;
+    y = surfaceAt(houseLayout.rooms[room], x);
+    grounded = true;
     vy = 0;
     camera = cameraGoal();
     fade = 0.36;
@@ -185,9 +200,9 @@
     advance(4);
     place(0, BED_X);
     fade = 0.42;
-    wakeTime = 0;
+    wakeTime = -1;
     say(L.again, () => {
-      wakeTime = 1;
+      wakeTime = 0;
     });
   }
   let notch = 1;
@@ -227,12 +242,17 @@
     if (Math.abs(actorX(target) - state.x) > 2) facing = actorX(target) > state.x ? 1 : -1;
     const memory = (real() ? 'real:' : 'limiar:') + id;
     audio.object(id);
+    if (indoorDoors[id]) {
+      const door = indoorDoors[id];
+      place(door.to, door.arrival);
+      return;
+    }
     if (id === 'home') {
-      place(2, WIDTH * 0.85);
+      place(2, houseLayout.rooms[2].points.door[0]);
       return;
     }
     if (id === 'door' && state.stage === 5) {
-      place(3, WIDTH * 0.09);
+      place(3, houseLayout.rooms[3].points.home[0]);
       return;
     }
     if (id === 'grandpa') {
@@ -344,12 +364,12 @@
   function actorX(obj) {
     if (obj[0] === 'grandpa') return obj[2] * WIDTH + 14 * Math.sin(time * 0.7);
     if (obj[0] === 'villager') return obj[2] * WIDTH + 25 * Math.sin(time * 0.55 + 1);
-    return obj[2] * WIDTH;
+    return houseLayout.rooms[obj[1]].points[obj[0]][0];
   }
   function closest() {
     let best = null,
-      range = 66;
-    const objects = real() ? realObjects : houseStory.objects;
+      range = 48;
+    const objects = real() ? realObjects : insideObjects;
     for (const o of objects) {
       if (o[1] !== state.room) continue;
       const dx = Math.abs(state.x - actorX(o));
@@ -364,7 +384,19 @@
     time += dt;
     if (time >= thoughtUntil && !$('thought').hidden) $('thought').hidden = true;
     fade = Math.max(0, fade - dt);
-    wakeTime = Math.min(1, wakeTime + dt * 0.85);
+    const waking = state.room === 0 && wakeTime < 2.5;
+    if (waking) {
+      if (wakeTime >= 0) wakeTime += dt;
+      moving = false;
+      if (wakeTime >= 2.5) {
+        state.x = BED_X;
+        y = FLOOR;
+        vy = 0;
+        grounded = true;
+        save();
+        refresh();
+      } else return;
+    }
     let left = false,
       right = false;
     for (const dir of held.values()) {
@@ -382,37 +414,35 @@
     }
     moving = !!dir && !speech.active;
     if (!speech.active) {
-      const oldX = state.x,
-        oldY = y;
-      if (dir) {
-        facing = dir;
-        state.x += dir * dt * (stride > 0.85 ? 178 : 115);
-        if (time >= nextStep && grounded) {
-          audio.step(state.room === 3);
-          nextStep = time + (stride > 0.85 ? 0.26 : 0.37);
-        }
-        cycle += dt * 8;
+      const speed = stride > 0.85 ? 150 : 98;
+      if (dir) facing = dir;
+      vy += dt * 870;
+      const body = moveHouseBody(houseLayout.rooms[state.room], state.x, y, dir * speed * dt, vy * dt);
+      const distance = Math.abs(body.x - state.x);
+      moving = distance > 0.001;
+      if (moving && grounded && time >= nextStep) {
+        audio.step(state.room === 3);
+        nextStep = time + (stride > 0.85 ? 0.28 : 0.39);
       }
-      vy += dt * 720;
-      // Colchão e assento do banco ocupam a faixa de passagem; a mesa fica atrás dela.
-      const solid = state.room === 0 ? [64, 420, 205] : state.room === 1 ? [615, 658, 216] : null;
-      let ground = FLOOR;
-      if (solid) {
-        const [left, right, top] = solid;
-        if (state.x + HALF_BODY > left && state.x - HALF_BODY < right) {
-          if (oldY <= top + 0.1 || (oldX > left && oldX < right)) ground = top;
-          else state.x = oldX <= left ? left - HALF_BODY : right + HALF_BODY;
-        }
-      }
-      y = Math.min(ground, y + vy * dt);
-      grounded = y === ground;
-      if (grounded) {
-        if (vy > 100) land = 0.1;
+      cycle += distance / (stride > 0.85 ? 14 : 11);
+      state.x = body.x;
+      y = body.y;
+      if (body.grounded) {
+        if (!grounded) land = 0.12;
         vy = 0;
       }
-      if (state.x < HALF_BODY && state.room > 0 && state.room < 3)
-        place(state.room - 1, WIDTH - HALF_BODY - 4);
-      else if (state.x > WIDTH - HALF_BODY && state.room < 2) place(state.room + 1, HALF_BODY + 4);
+      grounded = body.grounded;
+      const doorway =
+        state.x < 21 && dir < 0
+          ? ['', 'toBed', 'fromHall'][state.room]
+          : state.x > WIDTH - 34 && dir > 0
+            ? ['toKitchen', 'toHall'][state.room]
+            : null;
+      if (doorway) {
+        const d = indoorDoors[doorway];
+        place(d.to, d.arrival);
+        return;
+      }
       state.x = Math.min(WIDTH - HALF_BODY, Math.max(HALF_BODY, state.x));
       if (state.stage === 3 && state.room === 2 && state.x > WIDTH * 0.77) {
         audio.call();
@@ -435,40 +465,43 @@
     if (time > silentUntil) audio.tick(time, real(), state.room, state.stage === 0 && !speech.active);
   }
   function cameraGoal() {
-    return Math.max(0, Math.min(WIDTH - view, state.x - view * 0.43));
+    const wing = state.room === 3 ? 0 : Math.min(160, Math.max(35, (view - WIDTH) / 2));
+    return Math.max(-wing, Math.min(WIDTH + wing - view, state.x - view * 0.45));
   }
   function resize() {
     const rect = canvas.getBoundingClientRect();
     const scale = Math.min(devicePixelRatio || 1, 1280 / rect.width, 720 / rect.height);
     canvas.width = Math.max(1, Math.round(rect.width * scale));
     canvas.height = Math.max(1, Math.round(rect.height * scale));
-    view = (HEIGHT * canvas.width) / canvas.height;
+    view = Math.min(state.room === 3 ? WIDTH : WIDTH + 320, (HEIGHT * canvas.width) / canvas.height);
     camera = cameraGoal();
   }
   function draw() {
-    const s = canvas.height / HEIGHT;
-    ctx.setTransform(s, 0, 0, s, -camera * s, 0);
+    const s = canvas.width / view;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#23221e';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(s, 0, 0, s, -camera * s, (canvas.height - HEIGHT * s) / 2);
     const painting = paints[state.room];
     if (state.room === 3) {
       const height = (WIDTH * painting.height) / painting.width;
-      ctx.drawImage(painting, 0, FLOOR - height * 0.87, WIDTH, height);
-      const wind = time * 0.8;
-      for (let puff = 0; puff < 4; puff++) {
-        const age = (time * 0.24 + puff / 4) % 1;
-        ctx.fillStyle = 'rgba(226,211,186,' + (1 - age) * 0.18 + ')';
-        ctx.beginPath();
-        ctx.ellipse(WIDTH * 0.666 + age * 13, 20 - age * 36, 3 + age * 8, 3 + age * 5, 0, 0, 7);
-        ctx.fill();
-      }
-      const wellX = WIDTH * 0.44,
-        lift = state.seen.water ? 12 : 0;
-      ctx.strokeStyle = '#78563c';
+      ctx.drawImage(painting, 0, FLOOR - (height * 302) / 384, WIDTH, height);
+      const wellX = 779,
+        ropeTop = 135;
+      const bucketTop = state.seen.water ? 145 : 160;
+      ctx.strokeStyle = '#5b4433';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(wellX, 145);
-      ctx.lineTo(wellX + Math.sin(wind), 177 - lift);
+      ctx.moveTo(wellX, ropeTop);
+      ctx.lineTo(wellX, bucketTop);
       ctx.stroke();
-      ctx.fillStyle = '#856448';
-      ctx.fillRect(wellX - 4 + Math.sin(wind), 177 - lift, 8, 6);
+      ctx.drawImage(
+        details.balde,
+        wellX - 18,
+        bucketTop,
+        36,
+        (details.balde.height * 36) / details.balde.width,
+      );
       for (const [anchor, outfit] of [
         [0.73, 1],
         [0.4, 0],
@@ -491,27 +524,20 @@
         );
         ctx.restore();
       }
-    } else ctx.drawImage(painting, 0, 0, WIDTH, HEIGHT);
+    } else ctx.drawImage(painting, -160, 0, WIDTH + 320, HEIGHT);
+    if (state.room === 0) ctx.drawImage(details.leito, 122, 250, 137.5, 49.5);
+    if (state.room === 1) ctx.drawImage(details.banco, 267, 262.5, 43.5, 38.5);
     if (!real()) {
       ctx.fillStyle = state.room === 2 ? 'rgba(50,79,133,.32)' : 'rgba(63,87,125,.21)';
       ctx.fillRect(camera, 0, view, HEIGHT);
     }
     if (state.room === 0) {
-      const t = real() ? time : 0;
-      const x = WIDTH * 0.486 + Math.sin(t * 0.75) * 14,
-        by = 94 + Math.cos(t * 1.5) * 2;
-      ctx.strokeStyle = '#403638';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x - 5, by - 2);
-      ctx.quadraticCurveTo(x - 2, by - 3, x, by);
-      ctx.quadraticCurveTo(x + 3, by - 4, x + 6, by - 2 + Math.sin(t * 6));
-      ctx.stroke();
+      drawRobin(ctx, details.passaro, time, real());
     }
     if (real() && state.room === 1) {
       ctx.fillStyle = 'rgba(246,155,66,' + (0.09 + 0.05 * Math.sin(time * 9)) + ')';
       ctx.beginPath();
-      ctx.ellipse(WIDTH * 0.207, 171, 14, 7 + 2 * Math.sin(time * 13), 0, 0, 7);
+      ctx.ellipse(126, 270, 14, 7 + 2 * Math.sin(time * 13), 0, 0, 7);
       ctx.fill();
     }
     for (let i = 0; i < 18; i++) {
@@ -521,7 +547,7 @@
       ctx.fillRect(x, py, 1.2, 1.2);
     }
     if (state.room === 2 && state.stage === 3) {
-      const x = WIDTH * 0.82,
+      const x = 543,
         glow = ctx.createRadialGradient(x, 142, 1, x, 142, 82);
       glow.addColorStop(0, 'rgba(172,225,254,.75)');
       glow.addColorStop(1, 'rgba(99,172,245,0)');
@@ -537,46 +563,34 @@
         speech.active ? 3 : Math.floor(time * 2) % 3,
         speech.active ? state.x > WIDTH * 0.61 : Math.cos(time * 0.7) > 0,
       );
-      if (speech.active) drawMarks(WIDTH * 0.58, 143);
+      if (speech.active) drawMarks(416, 247);
     }
-    if (state.room === 2 && !real()) drawMarks(WIDTH * 0.514, 134);
-    const sleeping = !state.woke;
-    const wake = sleeping ? 1 : Math.max(0, 1 - wakeTime);
-    const airborne = !grounded;
-    if (!sleeping) {
+    if (state.room === 2 && !real()) drawMarks(333, 245);
+    if (state.room === 0 && wakeTime < 2.5) {
+      drawWaking(ctx, details.despertar, child, wakeTime);
+      if (wakeTime < 0.8) ctx.drawImage(details.colcha, 161, 270, 98.5, 28.5);
+    } else {
       ctx.fillStyle = 'rgba(41,30,29,.23)';
       ctx.beginPath();
-      ctx.ellipse(state.x, grounded ? y : FLOOR, 12, 2, 0, 0, 7);
+      ctx.ellipse(state.x, surfaceAt(houseLayout.rooms[state.room], state.x), 10, 2, 0, 0, 7);
       ctx.fill();
-    }
-    drawBoy(
-      ctx,
-      child,
-      state.x - wake * 16,
-      y - wake * 58,
-      facing,
-      airborne || land ? 'jump' : moving ? (stride > 0.85 ? 'run' : 'walk') : 'idle',
-      airborne ? (vy + 235) / 470 : land ? 0.99 : moving ? cycle : time * 4,
-      wake,
-    );
-    if (state.room === 1 && state.x > 605 && state.x < 665 && y > 216) {
-      const img = paints[1];
-      ctx.drawImage(
-        img,
-        img.width * 0.53,
-        img.height * 0.71,
-        img.width * 0.05,
-        img.height * 0.21,
-        WIDTH * 0.53,
-        HEIGHT * 0.71,
-        WIDTH * 0.05,
-        HEIGHT * 0.21,
+      drawBoy(
+        ctx,
+        child,
+        state.x,
+        y,
+        facing,
+        !grounded || land ? 'jump' : moving ? (stride > 0.85 ? 'run' : 'walk') : 'idle',
+        !grounded ? (vy + 335) / 670 : land ? 0.99 : moving ? cycle : time * 4,
       );
     }
     if (target && !speech.active) {
       const x = actorX(target);
       ctx.save();
-      ctx.translate(x, 135 + Math.sin(time * 3) * 2);
+      ctx.translate(
+        x,
+        (houseLayout.rooms[state.room].points[target[0]]?.[1] ?? 186) - 14 + Math.sin(time * 3) * 1.5,
+      );
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = '#433722';
       ctx.fillRect(-4, -4, 8, 8);
@@ -621,7 +635,10 @@
     frame = requestAnimationFrame(loop);
   }
   function jump() {
-    if (ready && !speech.active && !crossing && grounded) vy = -235;
+    if (ready && !speech.active && !crossing && grounded && wakeTime >= 2.5) {
+      vy = -335;
+      grounded = false;
+    }
   }
   function clear() {
     held.clear();
@@ -706,16 +723,22 @@
     $('loading').hidden = false;
     const filename = ['quarto', 'sala', 'corredor', 'largo'][room];
     try {
-      const [painting, boy, farmer, locals] = await Promise.all([
+      const [painting, boy, farmer, locals, props] = await Promise.all([
         load('art/' + filename + '.webp'),
         child || load(houseCast.src),
         room === 1 && real() ? load('art/avo.webp') : null,
         room === 3 ? load('../../cutscene/art/moradores.webp') : null,
+        Promise.all(
+          [['leito', 'colcha', 'despertar', 'passaro'], ['banco'], [], ['balde']][room].map(
+            async (id) => [id, await load('art/' + id + '.webp')],
+          ),
+        ),
       ]);
       if (disposed) return;
       paints.length = 0;
       paints[room] = painting;
       child = boy;
+      details = Object.fromEntries(props);
       elder = farmer;
       residents = locals;
       ready = true;
