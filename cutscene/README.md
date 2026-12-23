@@ -1,24 +1,16 @@
 # A Noite Estilhaçada
 
-Abertura de 78 segundos para jogar em paisagem. No menu, confirme **Novo Jogo** e toque em **Assistir à abertura**. Esse segundo gesto libera o áudio no documento da cutscene no Android. **Pular** e o fim do filme abrem a fase atual. **Continuar** segue diretamente para o checkpoint. A casa em Brumavale marca o futuro início da infância. Quando essa fase existir, altere o destino do link `#skip` em `index.html`. O encerramento automático usa o mesmo destino.
+[Início](../README.md) · [Instalação e jogo](../docs/JOGAR.md) · [Capítulo I](../game/prologue/README.md) · [Validação](../docs/TESTES.md)
 
-## Instalar a atualização no Termux e abrir no Acode
+A abertura de 78 segundos se passa séculos antes da infância, até a passagem de tempo que leva a Brumavale. No menu, escolha **Novo Jogo → Sim, Iniciar**. A reprodução começa assim que os recursos ficam prontos. Se o navegador bloquear o áudio, use **Ativar som**. Ao voltar de outro aplicativo, use **Retomar abertura** se aparecer.
 
-1. Salve as abas abertas no Acode e baixe o arquivo [instalar-cutscene.py](../tools/instalar-cutscene.py) como arquivo original na pasta **Download** do celular.
-2. No Termux, execute os comandos abaixo. Na primeira configuração, conceda acesso ao armazenamento quando o Android solicitar.
+**Pular** e o término natural usam o destino de `#skip` em [`index.html`](index.html). Ambos iniciam o capítulo em `../game/prologue/index.html?novo=1` e substituem o progresso narrativo dessa origem. Para retomar uma aventura, use **Continuar** no menu. Para testar a abertura, use uma porta separada.
 
-   ```sh
-   pkg install git python
-   termux-setup-storage
-   python /storage/emulated/0/Download/instalar-cutscene.py
-   ```
+## Instalação desta versão
 
-   O script procura `/storage/emulated/0/LegendsOfEldoria`. Para outra pasta, passe o caminho entre aspas como argumento. O clone temporário usa a autenticação Git do Termux. Se o repositório privado pedir autenticação, configure sua conta no Termux (por exemplo, com `gh auth login` e `gh auth setup-git`) e rode o instalador novamente.
-3. Aguarde **Sucesso** e confira o commit informado. O instalador guarda cópias completas das pastas locais `cutscene/` (quando existente) e `menu/` em `~/eldoria-backups/`. Confere os arquivos com os objetos Git da branch e faz uma segunda comparação byte a byte após instalar. Atualiza os 15 arquivos de execução da abertura e o destino de `startNewGame` em `menu/menu.js`. Outros arquivos da pasta local ficam preservados. Um formato de menu desconhecido interrompe a instalação antes da cópia.
-4. No explorador do Acode, abra **LegendsOfEldoria → cutscene → index.html** e toque em **Prévia**. Reabra a prévia se já estava aberta. Confira o castelo antes de tocar em **Assistir à abertura**, a praça durante a ruptura e as sete chamas no santuário. A pintura do castelo já deve aparecer antes de iniciar. Para assistir até o fim ou usar **Pular**, prefira um perfil de teste: os dois caminhos entram na fase, que usa a intenção de sessão existente. Para verificar o fluxo do menu, abra o **Index.html** da raiz nesse perfil. Confirmar **Novo Jogo** usa o comportamento original de substituição de progresso.
-5. Para comparar com o navegador, execute `python -m http.server 8080 --directory /storage/emulated/0/LegendsOfEldoria` no Termux e abra `http://127.0.0.1:8080/cutscene/index.html`. Na mesma prévia que apresentar problema, abra também `art/planos-1.webp` relativo à pasta da cutscene. O erro do filme identifica o arquivo e permite tentar de novo ou pular. Para acessar checkpoints existentes, use a mesma origem e perfil usados para salvar.
+Use o [projeto completo da branch da casa](../README.md#primeira-partida-no-android). O [instalador avulso](../tools/instalar-cutscene.py) foi feito para `feat/noite-estilhacada`, do PR #2. Ele não instala a infância e pode substituir os arquivos da abertura por uma revisão anterior. Preserve-o apenas para reproduzir aquela etapa do desenvolvimento.
 
-Os seis cenários em camadas e as duas folhas de personagens vêm embutidos no HTML. As extensões panorâmicas da praça e do santuário já fazem parte de seus cenários. No Acode, abrir uma nova cena não exige outro pedido de imagem ao servidor. O navegador prepara apenas a cena atual e a próxima. Se a prévia bloquear imagens embutidas, o carregador usa os WebP da pasta `art/`. Os comandos de preparação da arte estão na seção de inventário abaixo.
+Os seis cenários em camadas e as duas folhas de personagens vêm embutidos no HTML. As extensões panorâmicas da praça e do santuário já fazem parte de seus cenários. O navegador prepara apenas a cena atual e a próxima. Se a prévia bloquear imagens embutidas, o carregador usa os WebP da pasta `art/`. Os comandos de preparação da arte estão na seção de inventário abaixo.
 
 ## Storyboard e direção de som
 
@@ -33,7 +25,7 @@ Os seis cenários em camadas e as duas folhas de personagens vêm embutidos no H
 
 ## Roteiro definitivo e gravação
 
-As treze legendas em [timeline.js](timeline.js) acompanham a gravação **Voz 2.mp3**. A montagem conserva a velocidade da fala e reserva espaço instrumental para o acendimento das chamas e a chegada à vila.
+As treze legendas em [timeline.js](timeline.js) acompanham a gravação **Voz 2.mp3**, montada em [audio/narracao.mp3](audio/narracao.mp3). A montagem conserva a velocidade da fala e reserva espaço instrumental para o acendimento das chamas e a chegada à vila.
 
 1. Há muitos séculos, Eldoria florescia sob um céu sereno. Seus reinos prosperavam, suas torres iluminavam a noite, e ninguém temia o que existia além das estrelas.
 2. Mas, em uma única noite, tudo mudou. O céu se partiu. Das fendas surgiu uma escuridão antiga. O Véu, que separava nosso mundo do desconhecido, havia sido rompido.
@@ -60,20 +52,20 @@ Para trocar a voz, substitua `audio/narracao.mp3` e ajuste `opening.cues` ao nov
 
 ## Validação no Android e no Acode
 
-1. No Termux, na raiz do projeto, execute `python -m http.server 8080`. Abra `http://127.0.0.1:8080/Index.html` no Chrome em paisagem. Use um perfil de teste, pois **Novo Jogo** mantém a confirmação de substituição de progresso do menu original.
+1. No Termux, na raiz do projeto, execute `python -m http.server 8097 --bind 127.0.0.1`. Abra [http://127.0.0.1:8097/Index.html](http://127.0.0.1:8097/Index.html) no Chrome em paisagem. Use uma porta sem partida importante.
 2. Abra também pela prévia do Acode. Com o servidor local ativo, desligue Wi-Fi e dados móveis. Confirme que filme, música, efeitos e legendas funcionam.
 3. Confira a ruptura aos 19,8 s, os sete acendimentos e a nota de cada um. Observe se a fumaça parte da chaminé e se a legenda permanece inteira em telas 16:9 e ultralargas.
-4. Silencie e reative o som. Mande o navegador para segundo plano, volte e toque em **Retomar abertura**. Confira se tempo, imagem e áudio retomam juntos.
-5. Teste **Pular** antes de iniciar, no meio e no fim. Assista uma vez até o fim. Confirme que a fase abre uma única vez e que o carregador otimizado continua ativo. Em outro perfil de teste com checkpoint, **Continuar** deve abrir a fase sem passar pelo filme.
+4. Verifique o início automático e ative o som quando for solicitado. Mande o navegador para segundo plano, volte e toque em **Retomar abertura**. Confira se tempo, imagem e áudio retomam juntos.
+5. Teste **Pular** no começo, no meio e no fim. Assista uma vez até o fim. Confira se o quarto abre uma única vez. Em outro perfil com progresso narrativo válido, **Continuar** deve retomar o capítulo sem passar pelo filme.
 6. Com a gravação fornecida, confira as treze legendas com fones de ouvido. Verifique inteligibilidade sobre os impactos e as sete notas. Em aparelho de entrada, use o painel Performance do Chrome remoto para verificar quedas de quadros, memória ao trocar de cena e redução do uso após sair.
 
 ## Enquadramento e tela cheia
 
 Cada plano tem um foco e um retângulo protegido no palco de 960 × 540. A câmera usa escala uniforme e limita o corte considerando o espaço das legendas e os recortes do dispositivo. O plano do terreno compartilha a transformação com os personagens, os feixes e a cornija que cobre os pés dos habitantes. O horizonte e a borda próxima têm deslocamentos próprios. A névoa distante passa atrás das construções, e pedras e folhagens próximas passam à frente da ação. Na praça e no santuário, dois atlas WebP acrescentam paisagem nas laterais quando a composição pede mais largura. Ao substituir essas pinturas, revise também `art/margens-2.webp` e `art/margens-4.webp`. Cada metade do atlas mede 208 × 720 e inclui 32 pixels de sobreposição na pintura central.
 
-O botão **Assistir à abertura** inicia o áudio e pede tela cheia no mesmo toque. Para revisar o modo de janela, saia da tela cheia durante o filme. Gire o aparelho e volte à orientação horizontal durante uma fala. O tamanho do Canvas e o enquadramento acompanham a tela enquanto a mesma faixa de voz segue tocando.
+A abertura tenta iniciar sozinha. A tela cheia depende de um gesto válido nesta página. Confira também o botão **⛶** quando disponível. Para revisar o modo de janela, saia da tela cheia durante o filme. Gire o aparelho e volte à orientação horizontal durante uma fala. O tamanho do Canvas e o enquadramento acompanham a tela enquanto a mesma faixa de voz segue tocando.
 
-### Capturas e cobertura da revisão
+### Capturas e cobertura da revisão anterior no Chromium
 
 As colunas mostram os mesmos instantes em 1920 × 1080 e 2400 × 1080. A imagem de revisão fica fora dos recursos carregados pelo filme.
 

@@ -2,34 +2,17 @@
 
 A casa é o primeiro trecho jogável. Depois do segundo despertar, o avô oferece pão, a porta azul leva ao largo e a investigação pode dar lugar a uma atividade com o balde do poço.
 
-## Instalação de revisão no Termux
+[Como instalar e jogar](../../docs/JOGAR.md) · [Bugs conhecidos](../../docs/BUGS.md) · [Estado e salvamento](../../docs/CONTINUIDADE.md) · [Testes e capturas](../../docs/TESTES.md)
 
-O procedimento cria uma cópia independente em uma pasta nova de Download. A instalação de trabalho em `/storage/emulated/0/LegendsOfEldoria` pode continuar com as alterações feitas pelo Acode. Com permissão de armazenamento já concedida, cole no prompt do Termux:
+![O menino acorda no quarto de Brumavale](../../docs/imagens/despertar.webp)
 
-```sh
-pkg install git python
-pasta=$(mktemp -d "/storage/emulated/0/Download/Eldoria-Limiar-XXXXXX") &&
-git clone --single-branch --branch feat/casa-do-limiar https://github.com/Jean4488/LegendsOfEldoria.git "$pasta" &&
-cd "$pasta" &&
-pwd &&
-python -m http.server 8094 --bind 127.0.0.1
-```
+*Quadro do primeiro despertar renderizado no Canvas. A conversa usa a camada HTML da página.*
 
-Se o Android ainda pedir acesso ao armazenamento, execute `termux-setup-storage` em separado e conclua o diálogo antes de colar o bloco. No Chrome, abra `http://127.0.0.1:8094/Index.html`. No Acode, abra a pasta indicada por `pwd`, selecione `Index.html` e toque em Prévia. Para testar diretamente o quarto, abra `game/prologue/index.html`. A porta 8094 mantém os saves de teste separados de um servidor na porta 8080. Após baixar a cópia, as imagens e o áudio funcionam localmente.
+## Para testar o capítulo
 
-Para voltar à versão anterior, encerre o servidor de revisão com Ctrl+C e abra sua pasta e porta habituais. Para isolar também os saves de um teste anterior na porta 8094, use outra porta livre. No Acode, confira a pasta do projeto selecionada antes de iniciar a prévia.
+Use a branch `feat/casa-do-limiar` e comece pelo [menu na raiz](../../Index.html) servido por HTTP. [O guia de instalação](../../README.md#primeira-partida-no-android) usa uma cópia isolada no Termux. Para abrir a infância sem passar pelo menu, use `/game/prologue/index.html` na mesma origem do servidor. O capítulo tenta restaurar o progresso dessa origem. A opção `?novo=1` reinicia a aventura e grava sobre o progresso.
 
-## Controles e percurso
-
-Setas ou A/D para mover, espaço para pular, E para examinar. Segurar a direção acelera a criança até a corrida. No celular, direção e pulo podem ser usados juntos. Toque no balão para completar a frase, depois para avançar. O Diário recolhe e guarda a preferência.
-
-1. Observe a janela. Investigue a mesa e a lareira. O banco da sala pode ser transposto com um pulo.
-2. Atravesse a porta azul e reconheça o corredor. Examine o disco. Gire até alinhar a marca luminosa com o risco no aro. Encaixe o disco e siga o chamado.
-3. Depois de acordar, procure o avô na sala. Atravesse a porta azul para visitar o largo. Examine o poço, erga o balde e converse com a moradora. A porta permite voltar para casa.
-
-## Salvamentos
-
-O slot narrativo continua sendo `eldoria_prologue_v1`. Guarda cômodo, posição, etapa, pistas, observações por plano, eventos do poço, HP e preferência do Diário. Uma antiga partida marcada como encerrada migra para a etapa com a porta liberada. Continuar prioriza uma posição narrativa válida. Com apenas o checkpoint técnico, o fluxo legado continua disponível. Para desenvolvimento, `game/prologue/index.html?tecnica=1` abre a fase técnica com intenção de continuar. Novo Jogo conserva a confirmação do menu. A área e as interações importantes gravam o estado sem escrever a cada frame.
+Depois da primeira fala, espere o menino descer ao chão e combine direção e **Pular** para passar pelo banquinho. [O guia de jogo](../../docs/JOGAR.md#ajuda-para-avançar) tem o passo a passo sob um aviso de spoilers. A porta azul repete o corredor no Limiar e dá acesso à vila depois da conversa com o avô na casa real.
 
 ## Arte, som e integração
 
@@ -43,7 +26,7 @@ O slot narrativo continua sendo `eldoria_prologue_v1`. Guarda cômodo, posição
 | vitals.js, index.html, house.css | HP atual e máximo, limites de dano e cura, alimentação, diário e controles de investigação |
 | dialogue.js | Escrita progressiva por grafema quando Intl.Segmenter está disponível, pausa em pontuação, avanço manual e suporte a movimento reduzido |
 | audio.js, audio/brasas.mp3, audio/largo.mp3 | Passos, madeira, porta e metal sintetizados. Dois ambientes locais produzidos para esta revisão com ruído filtrado, estalos, pássaros e notas dedilhadas |
-| menu/menu.js, cutscene/index.html, player.js, style.css | Seleção de save e início automático da abertura. Se o navegador bloquear áudio, aparece Ativar som. Pular e o fim natural levam ao quarto |
+| menu/menu.js, cutscene/index.html, cutscene/player.js, cutscene/style.css | Seleção de save e início automático da abertura. Se o navegador bloquear áudio, aparece Ativar som. Pular e o fim natural levam ao quarto |
 
 A arte de referência mostra cabeça grande em relação ao tronco infantil, cabelo castanho-acobreado volumoso com mechas em ponta, olhos escuros, pele clara com sombras quentes, camisa clara, colete e calça em tons terrosos, cinto e botas marrons. Os PNGs preservam a pintura, roupas, contornos e luz fornecidos. O instalador incluído no kit não é necessário para esta versão.
 
@@ -51,7 +34,7 @@ O kit não contém poses desenhadas de sono, sentar, manipular o disco ou conjun
 
 ## Escala, interiores e tela cheia
 
-O palco usa 60 unidades por metro. A célula do menino mede 75 unidades e o avô usa 100. O enquadramento horizontal típico tem 380 unidades de altura visível. A física e as coordenadas de interação independem do DPR; o Canvas tem limite de 1280 × 720 pixels. Os saves conservam a posição horizontal proporcional dentro do cômodo.
+O palco usa 60 unidades por metro. A célula do menino mede 75 unidades e o avô usa 100. O enquadramento horizontal típico tem 380 unidades de altura visível. A física e as coordenadas de interação independem da densidade de pixels. O Canvas tem limite de 1280 × 720 pixels. Os saves conservam a posição horizontal proporcional dentro do cômodo.
 
 | Ambiente | Apoio, profundidade e passagem |
 | --- | --- |
@@ -66,12 +49,4 @@ O menu, a abertura, a infância e a fase técnica usam `systems/display.js` e `s
 
 ## Validação
 
-Com a raiz servida via HTTP e Playwright instalado no ambiente de desenvolvimento:
-
-```sh
-ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/percurso.cjs
-ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/enquadramento.cjs /tmp/capturas-eldoria
-ELDORIA_URL=http://127.0.0.1:8094/ node game/prologue/tests/portas.cjs
-```
-
-Defina CHROMIUM_PATH para usar um Chromium já instalado. O teste percorre quarto, sala, corredor e largo em 16:9, 18:9, 20:9 e 21:9. No aparelho, conferir resposta simultânea dos polegares, escrita e retomada após trocar de aplicativo, volume dos passos em relação à voz da abertura, legibilidade ao sol e fluidez nas trocas de cômodo. A duração da primeira exploração e o desempenho físico são medições a fazer com Jean.
+O [roteiro de testes](../../docs/TESTES.md) reúne o diagnóstico com Canvas, os três testes de navegador e a lista de conferência para Android físico. Consulte [os problemas registrados](../../docs/BUGS.md) ao avaliar a passagem ao lado da cama, os saltos com diálogo, a janela e a tela cheia.
