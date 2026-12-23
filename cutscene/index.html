@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script defer src="../systems/display.js"></script>
+<link rel="stylesheet" href="../systems/display.css">
 <title>A Noite Estilhaçada · Legends of Eldoria</title>
 <link rel="stylesheet" href="style.css">
 <main>
@@ -11,9 +13,10 @@
         <p id="art-status" role="status"></p>
         <button id="play" disabled>Preparando o vale…</button>
     </div>
+    <button data-fullscreen aria-label="Ativar tela cheia" title="Tela cheia" hidden>⛶</button>
     <nav aria-label="Controles do filme">
-        <button id="mute" aria-pressed="false">Silenciar</button>
-        <a href="../game/game.html" id="skip">Pular ›</a>
+        <button id="mute" hidden>Ativar som</button>
+        <a href="../game/prologue/index.html?novo=1" id="skip">Pular ›</a>
     </nav>
     <p id="subtitle" aria-live="off"></p>
 </main>

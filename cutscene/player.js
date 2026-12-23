@@ -54,6 +54,7 @@
     const score = audio(opening.score, musicVolume);
     const voice = audio(opening.narration, 1);
 
+    let autoStarted=false;
     function load(index, retry = false) {
         const shot = opening.scenes[index];
         if (!shot || images.has(index)) return;
@@ -96,7 +97,10 @@
                 clearTimeout(entry.timer);
                 entry.error = '';
                 entry.ready = true;
-                if (index === scene && !running) paint();
+                if (index === scene && !running) {
+                    paint();
+                    if(!autoStarted && !document.hidden){autoStarted=true;start();}
+                }
             };
             const url = new URL(path, document.baseURI);
             if (retry && /^https?:$/.test(url.protocol)) url.searchParams.set('retry', Date.now());
@@ -277,7 +281,11 @@
         for (const track of tracks) {
             if (track.failed) continue;
             if (time && track !== master) align(track, time);
-            track.el.play().catch(() => { if (running) track.failed = true; });
+            track.el.play().catch(error => {
+                if(!running)return;
+                track.failed=true;
+                if(error.name==='NotAllowedError'){track.blocked=true;mute.hidden=false;}
+            });
         }
         frame = requestAnimationFrame(tick);
     }
@@ -300,19 +308,18 @@
             return;
         }
         if (!entry?.ready) return;
-        const firstPlay = !time;
         start();
-        if (firstPlay && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-            try {
-                await document.documentElement.requestFullscreen();
-            } catch { /* A reprodução já iniciou no espaço disponível do navegador. */ }
-        }
     });
     mute.addEventListener('click', () => {
-        muted = !muted;
-        tracks.forEach(({el}) => { el.muted = muted; });
-        mute.textContent = muted ? 'Ativar som' : 'Silenciar';
-        mute.setAttribute('aria-pressed', String(muted));
+        for(const track of tracks){
+            if(!track.blocked)continue;
+            track.el.currentTime=time;
+            track.el.play().then(()=>{
+                track.blocked=false;track.failed=false;
+                if(track===voice || !master){master=track;mediaTime=-1;lastAdvance=performance.now();}
+                mute.hidden=!tracks.some(t=>t.blocked);
+            }).catch(()=>{mute.hidden=false;});
+        }
     });
     skip.addEventListener('click', event => { event.preventDefault(); finish(); });
     window.addEventListener('pagehide', dispose, {once:true});

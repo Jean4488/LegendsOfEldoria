@@ -85,6 +85,13 @@ window.showToast = function (msg) {
 window.continueGame = function () {
     const saved = getSave('eldoria_save_data');
 
+    let chapter;
+    try { chapter = JSON.parse(getSave('eldoria_prologue_v1')); } catch {}
+    if (Number.isInteger(chapter?.stage) && chapter.stage >= 0 && chapter.stage <= 5 && Number.isInteger(chapter.room) && chapter.room >= 0 && chapter.room <= (chapter.stage===5 ? 3 : 2) && Number.isFinite(chapter.x)) {
+        window.location.href = 'game/prologue/index.html';
+        return;
+    }
+
     if (!saved) {
         showToast('Nenhum progresso salvo encontrado.');
         return;
