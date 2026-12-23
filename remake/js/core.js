@@ -5,6 +5,9 @@
  *   setObjective, flag/has, toast, fade/fadeTo, checkpoint, input,
  *   audio, art, player (física de plataforma), die/damage/heal,
  *   drawPlayer, shake(dur,amp) [legado], chapterCard, fx (abaixo).
+ * Progressão mágica/árvore: js/skills.js (window.EldoriaSkills, G.skills);
+ *   H ou 🌟 abre a árvore (pausa o jogo, como o diário), G.openSkills().
+ *   Elian começa sem poderes: ⚔/✨ de toque só aparecem ao aprender.
  *
  * === G.fx — API de efeitos (story1/story2 podem usar à vontade) ===
  *   G.fx.burst(x, y, opts)      explosão de partículas em (x,y) lógicos.
@@ -55,8 +58,11 @@
  * - Canvas lógico 960x540; coordenadas de desenho sempre nesse espaço.
  *   O backing store escala por devicePixelRatio (teto 2, adaptativo).
  * - player.x = centro, player.y = pés (mesma âncora de Art.drawBoy).
- *   player.squash: >0 achatado (pouso), <0 esticado (pulo) — o core já
- *   passa p/ Art.drawBoy; cena com manualPlayer pode passar também:
+ *   player.squash: >0 flexão de pouso, <0 impulsão do pulo — valor
+ *   minúsculo e com teto (±0,03): é só um tempero de peso, quem conta a
+ *   história é a POSE (quadros do atlas + inclinação), nunca deformação
+ *   de escala gelatinosa. O core já passa p/ Art.drawBoy; cena com
+ *   manualPlayer pode passar também:
  *   Art.drawBoy(ctx,x,y,dir,frame,{action,squash:G.player.squash,t}).
  * - Cena: { enter(G,opts), exit(G), update(G,dt), draw(G,ctx,w,h),
  *           groundY, platforms:[{x,y,w}], spawn:{x,y,dir}, noPlayer,
@@ -197,8 +203,54 @@
     showHp: false,
     checkpoint: null,
     spawn: null,
-    completed: false
+    completed: false,
+    difficulty: 'normal'
   };
+
+  /* ================= dificuldade =================
+     Multiplicadores lidos pelo combate (story2 via G.difficultyInfo()).
+     Normal é o balanceamento de referência (desafiador); Fácil alivia
+     vida/dano/velocidade das Sombras e aumenta cura/invencibilidade;
+     Difícil aperta tudo e ainda soma Sombras extras nas ondas.
+     cd = multiplicador dos tempos de recarga dos ataques inimigos
+     (menor = atacam com mais frequência). */
+  var DIFFICULTIES = {
+    facil:   { id: 'facil',   label: 'Fácil',   hp: 0.72, dmg: 0.65, speed: 0.90,
+               cd: 1.35, heal: 1.60, invuln: 1.25, extraWave: -1,
+               desc: 'Sombras mais fracas e lentas, mais cura. Para curtir a história.' },
+    normal:  { id: 'normal',  label: 'Normal',  hp: 1,    dmg: 1,    speed: 1,
+               cd: 1,    heal: 1,    invuln: 0.85, extraWave: 0,
+               desc: 'O desafio pensado para a serra: desvie, puna e guarde o Clarão.' },
+    dificil: { id: 'dificil', label: 'Difícil', hp: 1.22, dmg: 1.25, speed: 1.12,
+               cd: 0.82, heal: 0.60, invuln: 0.70, extraWave: 1,
+               desc: 'Sombras rápidas, dano alto, pouca cura e cerco maior. Boa sorte.' }
+  };
+  var DIFFICULTY_ORDER = ['facil', 'normal', 'dificil'];
+  function difficultyInfo(id) {
+    var d = DIFFICULTIES[id || state.difficulty] || DIFFICULTIES.normal;
+    var out = {};
+    for (var k in d) out[k] = d[k];
+    return out;
+  }
+  function setDifficulty(id) {
+    if (!DIFFICULTIES[id]) return state.difficulty;
+    state.difficulty = id;
+    /* persiste já no save existente (sem tocar nos outros campos),
+       para o Continuar respeitar a escolha feita no menu */
+    var data = load();
+    if (data && data.scene && data.scene !== 'menu') {
+      data.difficulty = id;
+      memorySave = data;
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* memória */ }
+    }
+    return state.difficulty;
+  }
+  function cycleDifficulty(dir) {
+    var i = DIFFICULTY_ORDER.indexOf(state.difficulty);
+    if (i < 0) i = 1;
+    i = (i + (dir < 0 ? -1 : 1) + DIFFICULTY_ORDER.length) % DIFFICULTY_ORDER.length;
+    return setDifficulty(DIFFICULTY_ORDER[i]);
+  }
 
   var scenes = {};
   var current = null;
@@ -210,6 +262,11 @@
   var deathT = 0;
   var diaryOpen = false;
   var paused = false;
+  var skillsOpen = false;
+  var skillsFromDiary = false;
+  var diarySkillsRect = null;
+  var powerHintT = 0;
+  var powerUiKey = '';
   var hurtFlash = 0;
   var objectiveBannerT = 0;
   var memorySave = null;
@@ -220,6 +277,54 @@
   }
   function art() {
     return (typeof window !== 'undefined' && window.Art) || null;
+  }
+  function skillsApi() {
+    return (typeof window !== 'undefined' && window.EldoriaSkills) || null;
+  }
+  var moveMultCache = { key: -1, value: 1 };
+  function moveSpeedMult() {
+    var sk = skillsApi();
+    if (!sk) return 1;
+    try {
+      var n = Object.keys(sk.prog(state).nodes).length;
+      if (moveMultCache.key !== n) {
+        moveMultCache = { key: n, value: sk.effects(state).moveSpeedMult || 1 };
+      }
+      return moveMultCache.value;
+    } catch (e) { return 1; }
+  }
+  function openSkills(fromDiary) {
+    var sk = skillsApi();
+    if (!sk || currentId === 'menu' || dead) return false;
+    skillsOpen = true;
+    skillsFromDiary = !!fromDiary;
+    diaryOpen = false;
+    paused = false;
+    delete input.pressed.skills;
+    try { sk.uiReset(Game); } catch (e) { /* árvore é opcional p/ o resto */ }
+    sfx('clique');
+    return true;
+  }
+  function closeSkills() {
+    skillsOpen = false;
+    if (skillsFromDiary) { diaryOpen = true; openPanel(); }
+    skillsFromDiary = false;
+  }
+  /* Botões de toque de poder só existem depois de aprender (diegético:
+     Elian começa sem poderes); 🌟 ganha brilho quando há ponto p/ gastar. */
+  function syncPowerUi() {
+    if (typeof document === 'undefined' || !document.body) return;
+    var sk = skillsApi();
+    var fagulha = !!(state.flags && state.flags.fagulha_aprendida);
+    var clarao = !!(state.flags && state.flags.clarao_aprendido);
+    var points = 0;
+    if (sk) { try { points = sk.prog(state).points; } catch (e) { points = 0; } }
+    var key = (fagulha ? 'f' : '-') + (clarao ? 'c' : '-') + (points > 0 ? 'p' : '-');
+    if (key === powerUiKey) return;
+    powerUiKey = key;
+    document.body.classList.toggle('no-fagulha', !fagulha);
+    document.body.classList.toggle('no-clarao', !clarao);
+    document.body.classList.toggle('has-points', points > 0);
   }
   function sfx(name) {
     var a = audio();
@@ -252,6 +357,7 @@
     attack: false, fagulha: false, attack2: false,
     special: false, clarao: false,
     diary: false, journal: false, pause: false, mute: false, run: false,
+    skills: false,
     pressed: {},
     pointer: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false },
     wheel: 0
@@ -272,6 +378,7 @@
     KeyK: ['attack', 'attack2'],
     KeyL: ['special', 'clarao'],
     KeyQ: ['diary', 'journal'],
+    KeyH: ['skills'],
     Tab: ['diary', 'journal'],
     KeyM: ['mute'],
     Escape: ['pause', 'cancel'],
@@ -284,7 +391,7 @@
   function recomputeInput() {
     var names = ['left', 'right', 'up', 'down', 'jump', 'action', 'interact',
       'confirm', 'cancel', 'attack', 'fagulha', 'attack2', 'special', 'clarao',
-      'diary', 'journal', 'pause', 'mute', 'run'];
+      'diary', 'journal', 'pause', 'mute', 'run', 'skills'];
     for (var i = 0; i < names.length; i++) input[names[i]] = false;
     for (var code in heldCodes) {
       var mapped = KEYMAP[code] || [];
@@ -545,6 +652,8 @@
 
   /* ================= save / load ================= */
   function save() {
+    var sk = skillsApi();
+    if (sk) { try { sk.ensure(state); } catch (e) { /* save segue sem prog */ } }
     var data = {
       scene: state.scene,
       flags: state.flags,
@@ -556,6 +665,7 @@
       spawn: state.spawn,
       showHp: !!state.showHp,
       completed: !!state.completed,
+      difficulty: state.difficulty,
       savedAt: Date.now()
     };
     memorySave = data;
@@ -590,9 +700,15 @@
     state.spawn = data.spawn || null;
     state.showHp = !!data.showHp;
     state.completed = !!data.completed;
+    state.difficulty = DIFFICULTIES[data.difficulty] ? data.difficulty : 'normal';
+    var sk = skillsApi();
+    if (sk) { try { sk.ensure(state); } catch (e) { /* migração é best-effort */ } }
   }
   function newGame() {
+    /* state.difficulty vem do seletor do menu: Novo Jogo não reseta */
     state.flags = {};
+    var sk = skillsApi();
+    if (sk) { try { sk.ensure(state); } catch (e) { /* idem */ } }
     state.maxHp = 5;
     state.hp = state.maxHp;
     state.objective = '';
@@ -1210,11 +1326,15 @@
     var c = document.createElement('canvas');
     c.width = c.height = 64;
     var g = c.getContext('2d');
+    /* perfil suave (antes: cor cheia até 0.35 com alfa 0.55 — o centro
+       estourava em branco e lavava o boneco; agora cai desde o centro) */
+    var rgb = hexRgb(color);
+    function rgba(a) { return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')'; }
     var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, color);
-    grad.addColorStop(0.35, color);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.globalAlpha = 0.55;
+    grad.addColorStop(0, rgba(0.68));
+    grad.addColorStop(0.32, rgba(0.34));
+    grad.addColorStop(0.68, rgba(0.11));
+    grad.addColorStop(1, rgba(0));
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
     glowSprites[color] = c;
@@ -1301,34 +1421,40 @@
       var r = l.r * flick;
       ctx.globalAlpha = clamp(l.i, 0, 1);
       ctx.drawImage(glowSprite(l.color), l.x - r, l.y - r, r * 2, r * 2);
-      // núcleo quente (bloom)
-      ctx.globalAlpha = clamp(l.i * 0.8, 0, 1);
-      var cr = r * 0.34;
+      // núcleo quente (bloom) — contido p/ não lavar quem segura a luz
+      ctx.globalAlpha = clamp(l.i * 0.45, 0, 1);
+      var cr = r * 0.26;
       ctx.drawImage(glowSprite('#fff3d6'), l.x - cr, l.y - cr, cr * 2, cr * 2);
     }
     ctx.restore();
   }
 
   /* ================= correção de cor (grade) ================= */
+  /* Legibilidade (feedback do Jean: "na luta a luz nem dá pra ver o
+     boneco"): noite/chefe/limiar bem menos fechados — a vinheta do pós
+     soma com a vinheta pintada no fundo e com o véu de escuridão do
+     combate, então cada camada tem que ser leve p/ o Elian não sumir,
+     principalmente em tela de celular. Clima noturno vem do fundo azul
+     e da lanterna quente, não de apagar a tela. */
   var GRADES = {
-    neutro:     { tint: '#000000', alpha: 0,    vignette: 0.32, grain: 0.035 },
-    menu:       { tint: '#1b2a6b', alpha: 0.10, vignette: 0.45, grain: 0.04 },
-    noite:      { tint: '#1b2a6b', alpha: 0.20, vignette: 0.52, grain: 0.05 },
-    casa:       { tint: '#7a4a1e', alpha: 0.13, vignette: 0.38, grain: 0.035 },
-    vila:       { tint: '#ffb35c', alpha: 0.10, vignette: 0.30, grain: 0.03 },
-    entardecer: { tint: '#e06a2e', alpha: 0.18, vignette: 0.42, grain: 0.04 },
-    limiar:     { tint: '#5a7aa8', alpha: 0.24, vignette: 0.58, grain: 0.055 },
-    chefe:      { tint: '#3d1663', alpha: 0.24, vignette: 0.64, grain: 0.06 },
-    amanhecer:  { tint: '#ffd98a', alpha: 0.14, vignette: 0.26, grain: 0.03 },
-    final:      { tint: '#ffd98a', alpha: 0.14, vignette: 0.26, grain: 0.03 }
+    neutro:     { tint: '#000000', alpha: 0,    vignette: 0.24, grain: 0.028 },
+    menu:       { tint: '#1b2a6b', alpha: 0.08, vignette: 0.36, grain: 0.032 },
+    noite:      { tint: '#24357e', alpha: 0.12, vignette: 0.32, grain: 0.030 },
+    casa:       { tint: '#7a4a1e', alpha: 0.11, vignette: 0.30, grain: 0.028 },
+    vila:       { tint: '#ffb35c', alpha: 0.09, vignette: 0.24, grain: 0.024 },
+    entardecer: { tint: '#e06a2e', alpha: 0.15, vignette: 0.32, grain: 0.032 },
+    limiar:     { tint: '#5a7aa8', alpha: 0.17, vignette: 0.42, grain: 0.040 },
+    chefe:      { tint: '#4a2078', alpha: 0.14, vignette: 0.38, grain: 0.036 },
+    amanhecer:  { tint: '#ffd98a', alpha: 0.12, vignette: 0.20, grain: 0.024 },
+    final:      { tint: '#ffd98a', alpha: 0.12, vignette: 0.20, grain: 0.024 }
   };
   function hexRgb(hex) {
     var n = parseInt(String(hex).replace('#', ''), 16);
     if (isNaN(n)) return [0, 0, 0];
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
-  var gradeCur = { r: 27, g: 42, b: 107, alpha: 0.1, vignette: 0.45, grain: 0.04 };
-  var gradeTarget = { r: 27, g: 42, b: 107, alpha: 0.1, vignette: 0.45, grain: 0.04 };
+  var gradeCur = { r: 27, g: 42, b: 107, alpha: 0.08, vignette: 0.36, grain: 0.032 };
+  var gradeTarget = { r: 27, g: 42, b: 107, alpha: 0.08, vignette: 0.36, grain: 0.032 };
   var gradeOverride = null;
   function setGradeTarget(g) {
     var rgb = hexRgb(g.tint || '#000000');
@@ -1544,6 +1670,8 @@
     }
     diaryOpen = false;
     paused = false;
+    skillsOpen = false;
+    skillsFromDiary = false;
     if (!opts.keepDialogue) {
       dialogue.queue.length = 0; dialogue.current = null; dialogue.onDone = null;
       dialogue.onLine = null; objectiveTarget = null;
@@ -1601,8 +1729,9 @@
 
   /* ================= física do player + game feel =================
      Coyote time, jump buffer, altura variável (gravidade extra ao soltar),
-     queda mais pesada que a subida, hang-time no ápice, squash & stretch
-     com mola, poeira ao correr/pousar/derrapar, passos, rastro fantasma. */
+     queda mais pesada que a subida, hang-time no ápice, flexão de pouso
+     por pose (squash residual ≤2%, mola criticamente amortecida, sem
+     oscilação), poeira ao correr/pousar/derrapar, passos, rastro fantasma. */
   var GRAVITY = 1650, MOVE_SPEED = 262, JUMP_VEL = 640;
   var ghosts = [];        // rastros do player {x,y,dir,frame,anim,life}
   var ghostTimer = 0, dustTimer = 0, stepDist = 0, lanternTimer = 0;
@@ -1617,17 +1746,23 @@
       (current && (current.busy || current.mode || current.lockPlayer));
   }
   function updatePlayer(dt) {
-    // mola do squash roda sempre (mesmo em cena manualPlayer/cutscene)
-    var springK = 190, springC = 13;
+    // Mola do "peso" roda sempre (mesmo em cena manualPlayer/cutscene).
+    // Criticamente amortecida (C ≈ 2·√K): sobe e volta SEM oscilar — a
+    // mola antiga (K190/C13, subamortecida) somada à mola da arte com
+    // sinal invertido fazia o Elian parecer gelatina/slime no pulo.
+    // Teto duro ±0,03 e velocidade limitada: chute de qualquer cena
+    // (story1/story2) nunca vira deformação visível de escala.
+    var springK = 260, springC = 32;
+    player.squashVel = clamp(player.squashVel, -1.1, 1.1);
     player.squashVel += (-springK * player.squash - springC * player.squashVel) * dt;
-    player.squash = clamp(player.squash + player.squashVel * dt, -0.38, 0.48);
+    player.squash = clamp(player.squash + player.squashVel * dt, -0.03, 0.03);
     for (var gi = ghosts.length - 1; gi >= 0; gi--) {
       ghosts[gi].life -= dt;
       if (ghosts[gi].life <= 0) ghosts.splice(gi, 1);
     }
     if (!current || current.noPlayer) return;
     var locked = playerLockedNow();
-    var speed = MOVE_SPEED * (input.run ? 1.45 : 1);
+    var speed = MOVE_SPEED * (input.run ? 1.45 : 1) * moveSpeedMult();
     var targetVx = 0;
     if (!locked) {
       if (input.left) targetVx -= speed;
@@ -1653,7 +1788,7 @@
       player.onGround = false;
       player.coyote = 0;
       player.jumpBuffer = 0;
-      player.squashVel -= 3.4; // estica ao pular
+      player.squashVel -= 0.55; // impulsão: pose de subida, sem esticar o corpo
       burst(player.x, player.y - 2, { preset: 'poeira', count: 5, spread: Math.PI, angle: Math.PI / 2 });
       sfx('pulo');
     }
@@ -1686,7 +1821,7 @@
     if (landed) {
       if (!wasOnGround && fallSpeed > 180) {
         var impact = clamp((fallSpeed - 180) / 700, 0, 1);
-        player.squashVel += 2.2 + impact * 4.2; // achata ao pousar
+        player.squashVel += 0.35 + impact * 0.55; // peso do pouso (flexão é pose na arte)
         burst(player.x, player.y - 2, { preset: 'poeira',
           count: Math.round(5 + impact * 11), spread: Math.PI, angle: -Math.PI / 2, speed: 60 + impact * 90 });
         if (impact > 0.55) fxShake(0.14, 0.25);
@@ -1764,12 +1899,9 @@
     if (a && typeof a.drawBoy === 'function') {
       ctx.save();
       if (alpha != null) ctx.globalAlpha *= alpha;
-      // alarga um pouco quando achata (a arte só escala Y via squash)
-      if (squash) {
-        ctx.translate(x, y);
-        ctx.scale(1 + squash * 0.5, 1);
-        ctx.translate(-x, -y);
-      }
+      // Sem escala externa: antes daqui saía um alargamento de até +24%
+      // em X que, somado ao Y da arte, era metade do efeito "slime".
+      // A arte aplica sozinha o resíduo ≤2% a partir de opts.squash.
       try {
         a.drawBoy(ctx, x, y, dir, frame, {
           action: action, anim: anim, moving: Math.abs(player.vx) > 12,
@@ -1797,9 +1929,8 @@
     var x = typeof opts.x === 'number' ? opts.x : player.x;
     var y = typeof opts.y === 'number' ? opts.y : player.y;
     var lantern = !!opts.lantern;
-    var breathe = player.anim === 'idle' && player.onGround
-      ? Math.sin(time * 2.1) * 0.014 : 0;
-    var squash = clamp(player.squash + breathe, -0.38, 0.48);
+    // Respiração mora na arte (≤0,4%); aqui só o peso do pulo/pouso.
+    var squash = clamp(player.squash, -0.03, 0.03);
     ctx.save();
     if (player.invuln > 0 && Math.floor(time * 14) % 2 === 0) ctx.globalAlpha = 0.35;
     if (player.lean) {
@@ -1811,7 +1942,7 @@
       null, squash, lantern);
     if (!drawn) {
       ctx.translate(x, y);
-      ctx.scale(player.dir * (1 + squash * 0.5), 1 - squash);
+      ctx.scale(player.dir * (1 + squash * 0.3), 1 - squash); // resíduo ≤3%/≤1%
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(0, 2, 20, 5, 0, 0, Math.PI * 2); ctx.fill();
       var bob = player.moving && player.onGround ? Math.abs(Math.sin(player.animTime * 10)) * 3 : 0;
@@ -1825,8 +1956,12 @@
       ctx.fillRect(-11, -12, 8, 12); ctx.fillRect(4, -12, 8, 12);
     }
     ctx.restore();
+    /* luz própria suave: o Elian nunca some no fundo, mesmo sem lanterna
+       (raio curto, só descola a silhueta); com lanterna, halo bem mais
+       amplo e forte p/ ler o chão e quem vem chegando */
+    addLight(x, y - 56, 118, '#ffe2b0', 0.13);
     if (lantern) {
-      addLight(x + player.dir * 36, y - 52, 150, '#ffb84d', 0.34);
+      addLight(x + player.dir * 36, y - 52, 238, '#ffb84d', 0.40);
     }
   }
 
@@ -1844,7 +1979,7 @@
     fxShake(0.38, 0.4);
     fx.hitStop(45);
     fx.flash('#e03030', 0.16, 0.3);
-    player.squashVel += 2.4;
+    player.squashVel += 0.5; // tranco do dano: pose/tilt na arte, não achatamento
     if (typeof opts.fromX === 'number') {
       player.vx = (player.x < opts.fromX ? -1 : 1) * 240;
       if (player.onGround) { player.vy = -260; player.onGround = false; }
@@ -1867,6 +2002,7 @@
   function die() {
     if (dead) return;
     dead = true;
+    skillsOpen = false;
     deathT = 0;
     player.dead = true;
     dialogue.queue.length = 0; dialogue.current = null; dialogue.onDone = null;
@@ -2141,7 +2277,7 @@
     return { x: x, y: y, w: w, h: h, done: function () { ctx.restore(); } };
   }
   function drawDiary(ctx) {
-    var p = panel(ctx, 660, 440, '📖 Diário de Elian');
+    var p = panel(ctx, 660, 478, '📖 Diário de Elian');
     var reached = chapterReached();
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     var y = p.y + 86;
@@ -2161,12 +2297,24 @@
       ctx.globalAlpha = stagger();
       ctx.fillText(objLines[i], p.x + 44, y); y += 23;
     }
-    y += 14;
+    y += 10;
+    var sk = skillsApi();
+    if (sk) {
+      try {
+        ctx.font = '14.5px ' + FONT_UI;
+        ctx.fillStyle = '#ffd98a';
+        sk.summaryLines(state).forEach(function (line) {
+          ctx.globalAlpha = stagger();
+          ctx.fillText(line, p.x + 44, y); y += 20;
+        });
+      } catch (e) { /* resumo é enfeite */ }
+    }
+    y += 8;
     var chapters = [
       { n: 1, title: 'Capítulo I — A Casa do Limiar',
         text: 'Elian acorda numa casa congelada no tempo, gira o disco das sete marcas e, na manhã de Brumavale, descobre que o avô Tomás guarda uma chama antiga. Recebe a Lanterna da Vigília.' },
       { n: 2, title: 'Capítulo II — A Chama da Serra',
-        text: 'Caminho noturno entre Sombras que imitam vozes. Com a Fagulha e o Clarão, Elian sobe ao santuário e encara O Chamador.' },
+        text: 'Caminho noturno entre Sombras que imitam vozes. Elian aprende a Fagulha e o Clarão — que falham no começo — e encara O Chamador no santuário.' },
       { n: 3, title: 'Final — O Amanhecer',
         text: 'A chama reacende, a broa na janela ganha explicação e a vigília passa de avô para neto.' }
     ];
@@ -2190,10 +2338,21 @@
       y += 12;
     }
     ctx.globalAlpha = 1;
-    ctx.font = '14px ' + FONT_UI;
+    // botão p/ a árvore (clicável/tocável; H também abre daqui)
+    diarySkillsRect = { x: W / 2 - 160, y: p.y + p.h - 66, w: 320, h: 38 };
+    ctx.fillStyle = 'rgba(84,58,16,0.88)';
+    roundRect(ctx, diarySkillsRect.x, diarySkillsRect.y, diarySkillsRect.w, diarySkillsRect.h, 19);
+    ctx.fill();
+    ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 1.6;
+    roundRect(ctx, diarySkillsRect.x, diarySkillsRect.y, diarySkillsRect.w, diarySkillsRect.h, 19);
+    ctx.stroke();
+    ctx.font = 'bold 16px ' + FONT_UI;
+    ctx.fillStyle = '#ffe9b0';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🌟 Árvore de Habilidades (H)', W / 2, diarySkillsRect.y + 20);
+    ctx.font = '13px ' + FONT_UI;
     ctx.fillStyle = '#a9a58f';
-    ctx.textAlign = 'center';
-    ctx.fillText('Q / Esc / toque para fechar', W / 2, p.y + p.h - 34);
+    ctx.fillText('Q / Esc para fechar', W / 2, p.y + p.h - 16);
     p.done();
   }
   function drawPaused(ctx) {
@@ -2265,20 +2424,28 @@
     menuImg.src = '../cutscene/art/scene-1.webp';
   }
   var menu = { sel: 0, sub: null, rects: [] };
-  var menuAnim = { title: 0, sub: 0, hint: 0, btn0: 0, btn1: 0, btn2: 0, btn3: 0 };
-  var menuSelT = [0, 0, 0, 0]; // escala suave do botão selecionado
+  var menuAnim = { title: 0, sub: 0, hint: 0, btn0: 0, btn1: 0, btn2: 0, btn3: 0, btn4: 0 };
+  var menuSelT = [0, 0, 0, 0, 0]; // escala suave do botão selecionado
   function menuOptions() {
     var opts = [{ id: 'novo', label: '✦  Novo Jogo' }];
     if (hasSave()) opts.push({ id: 'continuar', label: '↩  Continuar' });
+    opts.push({ id: 'dificuldade',
+      label: '⚔  Dificuldade:  ◀ ' + difficultyInfo().label + ' ▶' });
     opts.push({ id: 'ajuda', label: '❓  Como Jogar' });
     opts.push({ id: 'creditos', label: '🌙  Créditos' });
     return opts;
+  }
+  function menuCycleDifficulty(dir) {
+    cycleDifficulty(dir);
+    sfx('clique');
+    toast('Dificuldade: ' + difficultyInfo().label + ' — ' + difficultyInfo().desc);
   }
   function menuActivate(id) {
     if (transition.phase !== 'idle') return;
     startAudio();
     if (id === 'novo') { sfx('item'); startTransition('iris', function () { newGame(); }, { x: W / 2, y: H / 2, dur: 0.6 }); }
     else if (id === 'continuar') { sfx('item'); startTransition('fade', function () { continueGame(); }); }
+    else if (id === 'dificuldade') { menuCycleDifficulty(1); }
     else if (id === 'ajuda') { menu.sub = 'ajuda'; openPanel(); sfx('clique'); }
     else if (id === 'creditos') { menu.sub = 'creditos'; openPanel(); sfx('clique'); }
   }
@@ -2286,8 +2453,9 @@
     ['Mover', 'Setas ◀ ▶ ou A / D  ·  botões ◀ ▶ no toque'],
     ['Pular', 'Espaço, W ou ⬆ (segurar = mais alto)'],
     ['Interagir / conversar', 'E ou ✋  (também avança os diálogos)'],
-    ['Fagulha (cap. II)', 'J ou F ou ⚔ — projétil de luz'],
-    ['Clarão (cap. II)', 'L ou ✨ — empurra as Sombras'],
+    ['Fagulha (aprende no cap. II)', 'J ou F ou ⚔ — no começo pode falhar!'],
+    ['Clarão (aprende na serra)', 'L ou ✨ — empurra as Sombras'],
+    ['Árvore de Habilidades', 'H ou 🌟 — gaste pontos de memória'],
     ['Diário', 'Q ou 📖'],
     ['Som', 'M ou 🔊'],
     ['Pausa', 'P'],
@@ -2346,18 +2514,19 @@
       menu.sub = null;
       if (menu.sel >= menuOptions().length) menu.sel = 0;
       menuAnim.title = 0; menuAnim.sub = 0; menuAnim.hint = 0;
-      menuAnim.btn0 = 0; menuAnim.btn1 = 0; menuAnim.btn2 = 0; menuAnim.btn3 = 0;
+      menuAnim.btn0 = 0; menuAnim.btn1 = 0; menuAnim.btn2 = 0; menuAnim.btn3 = 0; menuAnim.btn4 = 0;
       tween(menuAnim, { title: 1, dur: 1.15, ease: 'outExpo' });
       tween(menuAnim, { sub: 1, dur: 0.9, delay: 0.45, ease: 'outCubic' });
       tween(menuAnim, { btn0: 1, dur: 0.6, delay: 0.55, ease: 'outBack' });
       tween(menuAnim, { btn1: 1, dur: 0.6, delay: 0.67, ease: 'outBack' });
       tween(menuAnim, { btn2: 1, dur: 0.6, delay: 0.79, ease: 'outBack' });
       tween(menuAnim, { btn3: 1, dur: 0.6, delay: 0.91, ease: 'outBack' });
+      tween(menuAnim, { btn4: 1, dur: 0.6, delay: 1.03, ease: 'outBack' });
       tween(menuAnim, { hint: 1, dur: 0.8, delay: 1.15, ease: 'outCubic' });
     },
     update: function (G, dt) {
       var opts = menuOptions();
-      for (var s = 0; s < 4; s++) {
+      for (var s = 0; s < 5; s++) {
         var target = s === menu.sel && !menu.sub ? 1 : 0;
         menuSelT[s] = lerp(menuSelT[s], target, 1 - Math.pow(0.000001, dt));
       }
@@ -2372,11 +2541,20 @@
       }
       if (input.pressed.up) { menu.sel = (menu.sel + opts.length - 1) % opts.length; sfx('clique'); }
       if (input.pressed.down) { menu.sel = (menu.sel + 1) % opts.length; sfx('clique'); }
+      if (opts[menu.sel] && opts[menu.sel].id === 'dificuldade') {
+        if (input.pressed.left) menuCycleDifficulty(-1);
+        else if (input.pressed.right) menuCycleDifficulty(1);
+      }
       for (var i = 0; i < menu.rects.length && i < opts.length; i++) {
         var r = menu.rects[i];
         var px = input.pointer.x, py = input.pointer.y;
         if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
-          if (input.pointer.clicked) { menu.sel = i; menuActivate(opts[i].id); return; }
+          if (input.pointer.clicked) {
+            menu.sel = i;
+            if (opts[i].id === 'dificuldade') menuCycleDifficulty(px < r.x + r.w / 2 ? -1 : 1);
+            else menuActivate(opts[i].id);
+            return;
+          }
           if (input.pointer.moved && menu.sel !== i) { menu.sel = i; sfx('clique'); }
         }
       }
@@ -2506,7 +2684,10 @@
       ctx.font = '14px ' + FONT_UI;
       ctx.fillStyle = 'rgba(221, 214, 189, 0.9)';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('↑ ↓ e Enter · ou toque numa opção', W / 2, H - 24);
+      var selOpt = opts[menu.sel];
+      ctx.fillText(selOpt && selOpt.id === 'dificuldade' && !menu.sub
+        ? '◀ ▶ muda a dificuldade · fica salva e vale no Novo Jogo e no Continuar'
+        : '↑ ↓ e Enter · ou toque numa opção', W / 2, H - 24);
       ctx.restore();
       if (menu.sub) drawMenuSub(ctx);
     }
@@ -2519,10 +2700,12 @@
     var c = document.createElement('canvas');
     c.width = 480; c.height = 270;
     var g = c.getContext('2d');
-    var grad = g.createRadialGradient(240, 135, 120, 240, 135, 330);
+    /* centro livre maior e borda menos preta: o HUD de habilidades e o
+       Elian perto das bordas não podem cair no breu da vinheta */
+    var grad = g.createRadialGradient(240, 135, 152, 240, 135, 338);
     grad.addColorStop(0, 'rgba(2,3,12,0)');
-    grad.addColorStop(0.62, 'rgba(2,3,12,0.28)');
-    grad.addColorStop(1, 'rgba(2,3,12,0.92)');
+    grad.addColorStop(0.62, 'rgba(2,3,12,0.15)');
+    grad.addColorStop(1, 'rgba(2,3,12,0.76)');
     g.fillStyle = grad;
     g.fillRect(0, 0, 480, 270);
     return c;
@@ -2558,9 +2741,9 @@
       ctx.save();
       if (qualityTier === 'alta') {
         try { ctx.globalCompositeOperation = 'soft-light'; } catch (e) { /* ok */ }
-        ctx.globalAlpha = clamp(gradeCur.alpha * 2.4, 0, 0.85);
+        ctx.globalAlpha = clamp(gradeCur.alpha * 1.7, 0, 0.6);
       } else {
-        ctx.globalAlpha = clamp(gradeCur.alpha * 0.55, 0, 0.3);
+        ctx.globalAlpha = clamp(gradeCur.alpha * 0.45, 0, 0.24);
       }
       ctx.fillStyle = 'rgb(' + (gradeCur.r | 0) + ',' + (gradeCur.g | 0) + ',' + (gradeCur.b | 0) + ')';
       ctx.fillRect(0, 0, W, H);
@@ -2571,7 +2754,7 @@
       ctx.save();
       var lowHp = state.showHp && state.hp > 0 && state.hp / (state.maxHp || 1) <= 0.3;
       ctx.globalAlpha = clamp(gradeCur.vignette +
-        (lowHp ? 0.14 + 0.1 * Math.sin(uiTime * 5) : 0), 0, 0.92);
+        (lowHp ? 0.10 + 0.07 * Math.sin(uiTime * 5) : 0), 0, 0.8);
       ctx.drawImage(vignetteSprite, 0, 0, W, H);
       ctx.restore();
     }
@@ -2580,7 +2763,7 @@
       if (!grainTiles.length && typeof document !== 'undefined') makeGrain();
       if (grainTiles.length) {
         ctx.save();
-        ctx.globalAlpha = grainA * 0.55;
+        ctx.globalAlpha = grainA * 0.4;
         var tile = grainTiles[(uiTime * 24 | 0) % grainTiles.length];
         var ox = -((Math.random() * 24) | 0), oy = -((Math.random() * 14) | 0);
         ctx.drawImage(tile, ox, oy, W + 48, H + 28);
@@ -2651,6 +2834,9 @@
     checkpoint: checkpoint,
     damage: damage,
     heal: heal,
+    difficultyInfo: difficultyInfo,
+    setDifficulty: setDifficulty,
+    cycleDifficulty: cycleDifficulty,
     die: die,
     retry: retry,
     shake: shake,
@@ -2663,13 +2849,16 @@
     debugCamera: debugCamera,
     sfx: sfx,
     music: playMusic,
-    startAudio: startAudio
+    startAudio: startAudio,
+    openSkills: function () { return openSkills(false); }
   };
   Object.defineProperty(Game, 'audio', { get: audio });
+  Object.defineProperty(Game, 'skills', { get: skillsApi });
   Object.defineProperty(Game, 'art', { get: art });
   Object.defineProperty(Game, 'dialogueActive', { get: dialogueActive });
   Object.defineProperty(Game, 'scene', { get: function () { return currentId; } });
   Object.defineProperty(Game, 'dead', { get: function () { return dead; } });
+  Object.defineProperty(Game, 'difficulty', { get: function () { return state.difficulty; } });
   window.Game = Game;
 
   /* ================= loop ================= */
@@ -2788,6 +2977,29 @@
     if (input.pressed.mute) toggleMute();
     updateChapterCard(realDt);
 
+    // progressão: pontos de memória dos marcos + botões conforme aprendizado
+    var skApi = skillsApi();
+    if (skApi) {
+      try {
+        skApi.tick(state, { toast: toast, save: save,
+          active: currentId !== 'menu' && !dead && !skillsOpen });
+      } catch (e) { /* progressão nunca trava o jogo */ }
+    }
+    syncPowerUi();
+    if (powerHintT > 0) powerHintT -= realDt;
+
+    // árvore de habilidades (H / 🌟) — pausa o mundo, como o diário
+    if (input.pressed.skills && !skillsOpen && !diaryOpen &&
+        currentId !== 'menu' && !dead) {
+      openSkills(false);
+    }
+    if (skillsOpen) {
+      var skResult = null;
+      if (skApi) { try { skResult = skApi.uiUpdate(Game, input, realDt); } catch (e) { skResult = 'close'; } }
+      if (skResult === 'close' || !skApi) closeSkills();
+      return;
+    }
+
     // diário (Q / Tab / 📖) — fora do menu e da tela de morte
     if (input.pressed.diary && currentId !== 'menu' && !dead) {
       diaryOpen = !diaryOpen;
@@ -2797,6 +3009,15 @@
       sfx('clique');
     }
     if (diaryOpen) {
+      var diaryBtnHit = input.pointer.clicked && diarySkillsRect &&
+        input.pointer.x >= diarySkillsRect.x &&
+        input.pointer.x <= diarySkillsRect.x + diarySkillsRect.w &&
+        input.pointer.y >= diarySkillsRect.y &&
+        input.pointer.y <= diarySkillsRect.y + diarySkillsRect.h;
+      if (input.pressed.skills || diaryBtnHit) {
+        openSkills(true);
+        return;
+      }
       if (input.pressed.cancel || input.pressed.action || input.pressed.confirm ||
           input.pointer.clicked) diaryOpen = false;
       return;
@@ -2817,6 +3038,23 @@
           (input.pressed.confirm || input.pressed.action || input.pressed.space ||
            input.pointer.clicked)) retry();
       return;
+    }
+
+    // tentar conjurar antes de aprender: explicação diegética (com trava
+    // de repetição), nunca um botão morto sem resposta
+    if (powerHintT <= 0 && !dialogueActive() &&
+        currentId !== 'menu' && currentId !== 'cutscene') {
+      if (input.pressed.attack && !state.flags.fagulha_aprendida) {
+        toast('Elian ainda não sabe acender a própria luz — isso se aprende, com o vô Tomás.');
+        sfx('clique');
+        powerHintT = 7;
+      } else if (input.pressed.special && !state.flags.clarao_aprendido) {
+        toast(state.flags.fagulha_aprendida
+          ? 'O Clarão ainda não foi aprendido — Tomás ensina na serra.'
+          : 'Nenhum feitiço ainda — Elian começa sem poderes, como todo guardião.');
+        sfx('clique');
+        powerHintT = 7;
+      }
     }
 
     // --- mundo (tempo escalado: hitStop/slowmo) ---
@@ -2887,6 +3125,10 @@
     drawToasts(ctx);
     if (diaryOpen) drawDiary(ctx);
     if (paused) drawPaused(ctx);
+    if (skillsOpen) {
+      var skDraw = skillsApi();
+      if (skDraw) { try { skDraw.uiDraw(ctx, Game, uiTime); } catch (e) { /* ok */ } }
+    }
     if (dead) drawDeath(ctx);
     drawChapterCard(ctx);
     drawTransition(ctx);
@@ -3051,6 +3293,12 @@
       document.body.classList.add('touch');
     }, { passive: true, once: true });
 
+    var skillsBtn = document.getElementById('btn-skills');
+    if (skillsBtn) skillsBtn.addEventListener('click', function () {
+      startAudio();
+      if (skillsOpen) closeSkills();
+      else openSkills(false);
+    });
     var diaryBtn = document.getElementById('btn-diary');
     if (diaryBtn) diaryBtn.addEventListener('click', function () {
       startAudio();

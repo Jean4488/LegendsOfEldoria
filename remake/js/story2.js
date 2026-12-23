@@ -7,8 +7,94 @@
 
   var W = 960, H = 540, GROUND = 470;
   var PLAYER_MAX_HP = 100;
+  /* Fagulha/Clarão: dano de referência com a magia já firme. No começo
+     Elian ainda falha e a Fagulha sai fraca (frente de progressão);
+     o balanceamento abaixo assume isso — a ameaça vem de agressividade,
+     cerco e padrões, não de vida esponja. */
   var FAGULHA_DMG = 22, FAGULHA_CD = 0.38;
-  var CLARAO_DMG = 18, CLARAO_CD = 6.5, CLARAO_R = 210;
+  var CLARAO_DMG = 20, CLARAO_CD = 6.5, CLARAO_R = 210, CLARAO_STUN = 1.7;
+
+  /* Dificuldade: fonte da verdade é o core (G.difficultyInfo, seletor no
+     menu, persistida no save). Fallback idêntico se o core for antigo. */
+  var DIFF_FALLBACK = {
+    facil:   { id: 'facil',   hp: 0.72, dmg: 0.65, speed: 0.90, cd: 1.35, heal: 1.60, invuln: 1.25, extraWave: -1 },
+    normal:  { id: 'normal',  hp: 1,    dmg: 1,    speed: 1,    cd: 1,    heal: 1,    invuln: 0.85, extraWave: 0 },
+    dificil: { id: 'dificil', hp: 1.22, dmg: 1.25, speed: 1.12, cd: 0.82, heal: 0.60, invuln: 0.70, extraWave: 1 }
+  };
+  function diffOf(G) {
+    try {
+      if (G && G.difficultyInfo) return G.difficultyInfo();
+    } catch (e) {}
+    var id = G && G.state && G.state.difficulty;
+    return DIFF_FALLBACK[id] || DIFF_FALLBACK.normal;
+  }
+  /* Escala progressiva: trecho I < II < III da serra (e fases do chefe
+     usam tier 1..3 do mesmo jeito). */
+  var TIER_SCALE = [
+    null,
+    { hp: 1,    dmg: 1,    speed: 1,    cd: 1 },
+    { hp: 1.14, dmg: 1.08, speed: 1.07, cd: 0.92 },
+    { hp: 1.22, dmg: 1.10, speed: 1.08, cd: 0.88 }
+  ];
+  function tierOf(S, opts) {
+    var t = (opts && opts.tier) || (S && S.segment) ||
+      (S && S.boss && S.boss.phase) || 1;
+    return TIER_SCALE[clamp(t | 0, 1, 3)];
+  }
+
+  /* Progressão mágica (js/skills.js): Elian aprende Fagulha/Clarão com
+     falhas no começo; maestria e nós da árvore viram números aqui via
+     effOf(). Sem skills.js, tudo cai nos padrões (jogo segue igual). */
+  var EFF_PADRAO = {
+    fagulhaDmgMult: 1, fagulhaCdMult: 1, fagulhaFailAdd: 0, fagulhaFailCap: 1,
+    fagulhaDouble: false, claraoRadiusMult: 1, claraoCdMult: 1,
+    claraoFailAdd: 0, claraoFailCap: 1, claraoShortFrac: 0.45,
+    claraoStunAdd: 0, claraoDmgMult: 1, claraoPushMult: 1, claraoHeal: 0,
+    lanternRadiusMult: 1, maxHpBonus: 0, moveSpeedMult: 1, invulnAdd: 0,
+    memoryHealMult: 1, masteryMult: 1, darkCap: 1, dmgTakenMult: 1
+  };
+  function skillsOf(G) {
+    return (G && G.skills) ||
+      (typeof window !== 'undefined' && window.EldoriaSkills) || null;
+  }
+  function effOf(G) {
+    var sk = skillsOf(G);
+    if (sk && G && G.state) {
+      try { return sk.effects(G.state); } catch (e) { /* padrão abaixo */ }
+    }
+    return EFF_PADRAO;
+  }
+  function maxHpOf(G) { return PLAYER_MAX_HP + (effOf(G).maxHpBonus || 0); }
+  /* Falha de feitiço NUNCA parece bug: fumaça azul-cinza (distinta do
+     dourado do acerto), som de apagar, texto diegético e, nas 3
+     primeiras, explicação curta. O custo é recarga/oportunidade. */
+  function failFeedback(G, S, spell, roll, x, y) {
+    spawnFloat(S, x, y - 46, roll.text || 'apagou…', '#b9c4e8', 19);
+    smoke(S, x, y - 8, 12, '#5a6488', 26);
+    burst(S, x, y, 6, '#8d97b8', 46, 26, 'smoke');
+    sfx(G, 'apagar');
+    var sk = skillsOf(G);
+    if (sk && G.state) {
+      try {
+        var prog = sk.prog(G.state);
+        if (prog.failHints < 3) {
+          prog.failHints++;
+          toast(G, spell === 'fagulha'
+            ? 'A Fagulha falhou — normal no começo! Cada tentativa firma a mão (maestria no H).'
+            : 'Clarão curto — ele ainda está aprendendo. A maestria sobe a cada uso (H).');
+          saveGame(G);
+        }
+      } catch (e) { /* ok */ }
+    }
+  }
+  function masteryToast(G, spell, levelUp) {
+    if (!levelUp) return;
+    var sk = skillsOf(G);
+    var fail = sk ? Math.round(sk.failChance(G.state, spell) * 100) : 0;
+    toast(G, '✦ Maestria ' + (spell === 'fagulha' ? 'da Fagulha' : 'do Clarão') +
+      ': ' + levelUp.label + ' — falha agora ' + fail + '% (árvore: H)');
+    sfx(G, 'item-raro');
+  }
 
   /* ---------------- utilidades ---------------- */
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -177,8 +263,9 @@
     return (typeof d === 'number' && d < 0) ? -1 : 1;
   }
   function setHp(G, v) {
-    v = clamp(Math.round(v), 0, PLAYER_MAX_HP);
-    if (G.state) { G.state.hp = v; G.state.maxHp = PLAYER_MAX_HP; }
+    var max = maxHpOf(G);
+    v = clamp(Math.round(v), 0, max);
+    if (G.state) { G.state.hp = v; G.state.maxHp = max; }
     player(G).hp = v;
     return v;
   }
@@ -188,7 +275,7 @@
   }
   function heal(G, S, amount, why) {
     var before = getHp(G);
-    var after = setHp(G, before + amount);
+    var after = setHp(G, before + Math.round(amount * diffOf(G).heal));
     if (after > before) {
       burst(S, player(G).x, feetY(G, S) - 50, 14, '#ffd98a', 60, -50);
       spawnFloat(S, player(G).x, feetY(G, S) - 118, '+' + (after - before), '#a8e6a1', 19);
@@ -531,21 +618,41 @@
   }
 
   /* ---------------- inimigos: as Sombras ---------------- */
+  /* Normal/trecho I: Rastejante 58hp (3 Fagulhas firmes), Investidora
+     92hp (5, ou 4 na janela de punição), Tecelã 64hp (3). Dano em Elian (100hp): contato 12-14,
+     investida 22, orbe 14 — errar 5-8 vezes mata, não 12+. */
   var ENEMY_TYPES = {
-    rastejante: { hp: 30, r: 34, dmg: 8, speed: 58 },
-    investidora: { hp: 44, r: 36, dmg: 14, speed: 46 },
-    tecela: { hp: 30, r: 32, dmg: 10, speed: 72 }
+    rastejante:  { hp: 58, r: 34, dmg: 12, speed: 122, lungeSpeed: 470 },
+    investidora: { hp: 92, r: 36, dmg: 14, speed: 104, dashSpeed: 560, dashDmg: 22 },
+    tecela:      { hp: 64, r: 32, dmg: 12, speed: 98,  orbDmg: 14, orbSpeed: 226, shootEvery: 2.0 }
   };
   function spawnEnemy(S, type, x, opts) {
     opts = opts || {};
     var base = ENEMY_TYPES[type] || ENEMY_TYPES.rastejante;
+    var d = S.diff || DIFF_FALLBACK.normal;
+    var tier = tierOf(S, opts);
+    var hp = Math.round(base.hp * d.hp * tier.hp);
+    var allies = S.enemies.filter(function (o) { return !o.dead; }).length;
     var e = {
       type: type, x: x, y: type === 'tecela' ? GROUND - 108 : GROUND,
-      hp: base.hp, maxHp: base.hp, r: base.r, dmg: base.dmg,
+      hp: hp, maxHp: hp, r: base.r,
+      dmg: Math.round(base.dmg * d.dmg * tier.dmg),
+      dashDmg: Math.round((base.dashDmg || base.dmg) * d.dmg * tier.dmg),
+      orbDmg: Math.round((base.orbDmg || base.dmg) * d.dmg * tier.dmg),
+      orbSpeed: (base.orbSpeed || 200) * (0.9 + 0.1 * d.speed) * tier.speed,
+      speed: base.speed * d.speed * tier.speed * (opts.slow || 1),
+      lungeSpeed: (base.lungeSpeed || 340) * d.speed * tier.speed,
+      dashSpeed: (base.dashSpeed || 520) * d.speed * tier.speed,
+      shootEvery: (base.shootEvery || 2.4) * d.cd * tier.cd,
+      cdMult: d.cd * tier.cd,
       dir: -1, t: Math.random() * 6, state: 'stalk', stateT: 0,
-      shootT: 1.6 + Math.random(), touchCd: 0, stun: 0, flash: 0,
-      kx: 0, dashDir: -1, dashCd: 1 + Math.random(), side: opts.side || (x < W / 2 ? -1 : 1),
-      slow: opts.slow || 1, born: 0, hpShown: base.hp, hitT: 0, ghostT: 0
+      shootT: (1.1 + Math.random() * 0.7) * d.cd, touchCd: 0, stun: 0, flash: 0,
+      kx: 0, dashDir: -1, dashCd: (0.8 + Math.random() * 0.7) * d.cd,
+      lungeCd: (0.9 + Math.random() * 0.8) * d.cd, enrageT: 0,
+      /* cerco: cada Rastejante prefere um lado do Elian (alterna) */
+      flank: allies % 2 === 0 ? -1 : 1,
+      side: opts.side || (x < W / 2 ? -1 : 1),
+      slow: opts.slow || 1, born: 0, hpShown: hp, hitT: 0, ghostT: 0, aimX: x
     };
     S.enemies.push(e);
     spawnPortal(S, x, e.y);
@@ -556,8 +663,10 @@
 
   function damagePlayer(G, S, dmg, fromX) {
     if (S.dead || S.talking || S.invuln > 0 || S.phase === 'vitoria' || S.phase === 'finalizado') return false;
+    var eff = effOf(G);
+    dmg = Math.max(1, Math.round(dmg * eff.dmgTakenMult)); // Vigília Eterna
     var hp = setHp(G, getHp(G) - dmg);
-    S.invuln = 1.0;
+    S.invuln = diffOf(G).invuln + eff.invulnAdd; // Passo de Guardião
     S.hurtFlash = 0.65;
     fxShake(G, S, 6, 0.28);
     fxHitStop(G, S, 0.04);
@@ -565,8 +674,8 @@
     burst(S, player(G).x, centerY(G, S), 14, '#ff8a7a', 110, -30, 'streak');
     spawnFloat(S, player(G).x, centerY(G, S) - 58, '-' + dmg, '#ff9a8a', 20);
     var p = player(G);
-    S.squash = 0.22;
-    try { p.squashVel = (p.squashVel || 0) + 2.6; } catch (e) {}
+    S.squash = 0.02; // tranco do dano: pose/tilt, sem achatar (corpo sólido)
+    try { p.squashVel = (p.squashVel || 0) + 0.5; } catch (e) {}
     if (typeof p.vx === 'number') p.vx = (p.x < fromX ? -1 : 1) * 210;
     if (hp <= 0) {
       S.dead = true;
@@ -583,7 +692,12 @@
   }
 
   function damageEnemy(G, S, e, dmg, kx, stun) {
+    /* punição: Investidora cansada depois da investida apanha +35% */
+    if (e.type === 'investidora' && e.state === 'tired') dmg = Math.round(dmg * 1.35);
     e.hp -= dmg;
+    /* reação: Rastejante ferida acelera; Tecelã ferida troca de lado */
+    if (e.type === 'rastejante') e.enrageT = 1.6;
+    if (e.type === 'tecela' && Math.random() < 0.45) e.side = -e.side;
     e.flash = 0.18;
     e.hitT = 0.22;
     if (kx) e.kx += kx;
@@ -616,12 +730,16 @@
 
   function updateEnemies(G, S, dt) {
     var p = player(G), px = p.x, pFeet = feetY(G, S), pCenter = centerY(G, S);
+    var pvx = typeof p.vx === 'number' ? p.vx : 0;
+    var airborne = pFeet <= GROUND - 78;
+    var pack = S.enemies.filter(function (o) { return !o.dead; }).length;
     for (var i = S.enemies.length - 1; i >= 0; i--) {
       var e = S.enemies[i];
       if (e.dead) { S.enemies.splice(i, 1); continue; }
       e.t += dt; e.born += dt;
       e.flash = Math.max(0, e.flash - dt);
       e.hitT = Math.max(0, (e.hitT || 0) - dt);
+      e.enrageT = Math.max(0, (e.enrageT || 0) - dt);
       e.hpShown = lerp(e.hpShown == null ? e.hp : e.hpShown, Math.max(0, e.hp), Math.min(1, dt * 7));
       e.touchCd = Math.max(0, e.touchCd - dt);
       e.x += e.kx * dt; e.kx *= (1 - 6 * dt);
@@ -632,14 +750,45 @@
       e.dir = dx < 0 ? -1 : 1;
 
       if (e.type === 'rastejante') {
-        if (adx > 34) e.x += e.dir * ENEMY_TYPES.rastejante.speed * e.slow * dt;
+        /* Cerco + bote: procura o lado dela do Elian, acelera em bando
+           (+10% por aliada, teto +30%) e ferida, e de perto telegrafa
+           um salto curto (agacha, olhos vermelhos, faixa no chão). */
+        e.lungeCd = Math.max(0, e.lungeCd - dt);
+        if (e.state === 'lungeTele') {
+          e.stateT -= dt; e.dashDir = e.dir;
+          if (e.stateT <= 0) { e.state = 'lunge'; e.stateT = 0.4; sfx(G, 'golpe'); }
+        } else if (e.state === 'lunge') {
+          e.stateT -= dt;
+          e.x += e.dashDir * e.lungeSpeed * dt;
+          e.ghostT -= dt;
+          if (e.ghostT <= 0) { e.ghostT = 0.05; spawnGhost(S, e.type, e.x, e.y, e.dashDir, 1); }
+          if (e.stateT <= 0 || e.x <= 40 || e.x >= W - 40) {
+            e.state = 'recover'; e.stateT = 0.65; /* janela de punição */
+            e.lungeCd = (1.55 + Math.random() * 0.6) * e.cdMult;
+          }
+        } else if (e.state === 'recover') {
+          e.stateT -= dt;
+          if (e.stateT <= 0) e.state = 'stalk';
+        } else {
+          var wantX = clamp(px + e.flank * 52 + pvx * (airborne ? 0.35 : 0.08), 48, W - 48);
+          var packBoost = 1 + Math.min(0.3, Math.max(0, pack - 1) * 0.1);
+          var spd = e.speed * packBoost * (e.enrageT > 0 ? 1.45 : 1) * (airborne ? 0.72 : 1) *
+            (adx > 320 ? 1.55 : 1); /* longe: fecha o cerco rápido */
+          if (Math.abs(wantX - e.x) > 10) e.x += (wantX > e.x ? 1 : -1) * spd * dt;
+          if (!airborne && adx > 62 && adx < 218 && e.lungeCd <= 0 && e.born > 0.6) {
+            e.state = 'lungeTele'; e.stateT = 0.38; e.dashDir = e.dir;
+          }
+        }
         e.y = GROUND;
       } else if (e.type === 'investidora') {
         e.dashCd = Math.max(0, e.dashCd - dt);
         if (e.state === 'stalk') {
-          if (adx > 60) e.x += e.dir * ENEMY_TYPES.investidora.speed * dt;
-          if (adx < 350 && adx > 70 && e.dashCd <= 0 && pFeet > GROUND - 90) {
-            e.state = 'telegraph'; e.stateT = 0.75; e.dashDir = e.dir;
+          /* fecha distância rápido; se Elian está no ar, espera embaixo
+             do pouso em vez de investir no vazio */
+          var stalkSpd = e.speed * (adx > 300 ? 1.35 : 1);
+          if (adx > 58) e.x += e.dir * stalkSpd * dt;
+          if (adx < 435 && adx > 78 && e.dashCd <= 0 && !airborne) {
+            e.state = 'telegraph'; e.stateT = 0.66; e.dashDir = e.dir;
           }
         } else if (e.state === 'telegraph') {
           e.stateT -= dt; e.dashDir = e.dir;
@@ -648,48 +797,66 @@
               vy: -14 - Math.random() * 26, life: 0.5, maxLife: 0.5, color: '#6f5bb5', kind: 'smoke',
               size: 5 + Math.random() * 6, rot: Math.random() * 6.28, vr: 1 });
           }
-          if (e.stateT <= 0) { e.state = 'dash'; e.stateT = 0.48; sfx(G, 'golpe'); fxShake(G, S, 2.2, 0.14); }
+          if (e.stateT <= 0) { e.state = 'dash'; e.stateT = 0.52; sfx(G, 'golpe'); fxShake(G, S, 2.2, 0.14); }
         } else if (e.state === 'dash') {
           e.stateT -= dt;
-          e.x += e.dashDir * 435 * dt;
+          e.x += e.dashDir * e.dashSpeed * dt;
           e.ghostT -= dt;
           if (e.ghostT <= 0) { e.ghostT = 0.045; spawnGhost(S, e.type, e.x, e.y, e.dashDir, 1); }
           if (Math.random() < 0.8) burst(S, e.x, GROUND - 16, 2, '#6f5bb5', 40, -10, 'streak');
-          if (e.stateT <= 0 || e.x <= 40 || e.x >= W - 40) { e.state = 'tired'; e.stateT = 1.15; }
+          if (e.stateT <= 0 || e.x <= 40 || e.x >= W - 40) { e.state = 'tired'; e.stateT = 1.55; }
         } else if (e.state === 'tired') {
+          /* cansada = punição (+35% de dano recebido, ver damageEnemy) */
           e.stateT -= dt;
-          if (e.stateT <= 0) { e.state = 'stalk'; e.dashCd = 1.7; }
+          if (e.stateT <= 0) { e.state = 'stalk'; e.dashCd = 1.15 * e.cdMult; }
         }
         e.y = GROUND;
       } else if (e.type === 'tecela') {
-        var hoverX = clamp(px + e.side * 305, 90, W - 90);
-        if (Math.abs(hoverX - e.x) > 8) e.x += (hoverX > e.x ? 1 : -1) * ENEMY_TYPES.tecela.speed * dt;
+        /* Mantém distância variável, recua se Elian encosta, troca de
+           lado depois de atirar e mira um pouco à frente do movimento
+           (a linha de mira mostra exatamente para onde o orbe vai). */
+        var hoverDist = 278 + Math.sin(e.t * 0.9) * 52;
+        var hoverX = clamp(px + e.side * hoverDist, 84, W - 84);
+        if (adx < 190) hoverX = clamp(e.x + (e.x < px ? -1 : 1) * 240, 84, W - 84);
+        if (Math.abs(hoverX - e.x) > 8) {
+          e.x += (hoverX > e.x ? 1 : -1) * e.speed * (adx < 190 ? 1.5 : 1) * dt;
+        }
         e.y = GROUND - 108 + Math.sin(e.t * 2.1) * 10;
+        e.aimX = clamp(px + pvx * 0.22, 40, W - 40);
         e.shootT -= dt;
-        if (e.shootT <= 0) {
-          e.shootT = 2.7;
-          var a = Math.atan2(pCenter - e.y, px - e.x);
-          S.orbs.push({ x: e.x + e.dir * 22, y: e.y - 6, vx: Math.cos(a) * 152, vy: Math.sin(a) * 152, life: 5, dmg: 10, t: 0 });
+        if (e.shootT <= 0 && e.born > 0.6) {
+          e.shootT = e.shootEvery * (0.9 + Math.random() * 0.25);
+          var shots = (S.segment >= 3 || (S.diff && S.diff.id === 'dificil')) ? 2 : 1;
+          for (var oi = 0; oi < shots; oi++) {
+            var a = Math.atan2(pCenter - (e.y - 6), e.aimX - (e.x + e.dir * 22)) +
+              (shots > 1 ? (oi === 0 ? -0.13 : 0.13) : 0);
+            S.orbs.push({ x: e.x + e.dir * 22, y: e.y - 6,
+              vx: Math.cos(a) * e.orbSpeed, vy: Math.sin(a) * e.orbSpeed,
+              life: 5, dmg: e.orbDmg, t: 0 });
+          }
           burst(S, e.x + e.dir * 22, e.y - 6, 8, '#b9a7ff', 70, 0);
           sfx(G, 'fagulha');
+          if (Math.random() < 0.4) e.side = -e.side; /* reposiciona */
         }
       }
 
-      // separação simples entre sombras
+      // separação simples entre sombras (não empilha num ponto só)
       for (var j = 0; j < S.enemies.length; j++) {
         var o = S.enemies[j];
-        if (o !== e && !o.dead && Math.abs(o.x - e.x) < 44 && o.type !== 'tecela' && e.type !== 'tecela') {
-          e.x += (e.x < o.x ? -1 : 1) * 26 * dt;
+        if (o !== e && !o.dead && Math.abs(o.x - e.x) < 46 && o.type !== 'tecela' && e.type !== 'tecela') {
+          e.x += (e.x < o.x ? -1 : 1) * 42 * dt;
         }
       }
 
-      // contato
+      // contato (investida/bote machucam mais que encostar)
       var cy = enemyCenterY(e);
       var touching = e.type === 'tecela'
         ? dist(px, pCenter, e.x, cy) < 48
-        : (adx < 42 && pFeet > GROUND - 78);
+        : (adx < 44 && pFeet > GROUND - 78);
       if (touching && e.touchCd <= 0 && e.born > 0.5) {
-        if (damagePlayer(G, S, e.dmg, e.x)) e.touchCd = 0.9;
+        var hitDmg = e.state === 'dash' ? e.dashDmg
+          : e.state === 'lunge' ? Math.round(e.dmg * 1.35) : e.dmg;
+        if (damagePlayer(G, S, hitDmg, e.x)) e.touchCd = 0.9;
       }
     }
   }
@@ -709,60 +876,123 @@
     return best;
   }
   function shootFagulha(G, S) {
+    if (!has(G, 'fagulha_aprendida')) return false; // core explica (diegético)
     if (S.fagulhaCd > 0 || S.talking || S.dead) return false;
-    S.fagulhaCd = FAGULHA_CD;
+    var sk = skillsOf(G), eff = S.eff || effOf(G);
     var px = player(G).x, py = centerY(G, S) - 6;
     var target = nearestTarget(G, S);
-    var vx, vy;
-    if (target) {
-      var a = Math.atan2(target.y - py, target.x - px);
-      vx = Math.cos(a) * 640; vy = Math.sin(a) * 640;
-    } else {
-      vx = playerDir(G) * 640; vy = -36;
+    var baseA = target ? Math.atan2(target.y - py, target.x - px)
+      : Math.atan2(-36, playerDir(G) * 640);
+    /* Aprendizado: no treino, a PRIMEIRA tentativa sempre apaga (Tomás
+       avisa antes) p/ o jogador ver a falha em segurança. Depois vale a
+       chance da maestria; no golpe final a história garante o acerto. */
+    var scripted = false;
+    if (sk && S.phase === 'teste') {
+      try { scripted = !sk.prog(G.state).tutorialFizzle; } catch (e) { scripted = false; }
     }
-    S.shots.push({ x: px + playerDir(G) * 20, y: py, vx: vx, vy: vy, life: 1.1, t: 0 });
+    var roll = sk ? sk.rollCast(G.state, 'fagulha', {
+      scriptedFail: scripted, guaranteed: S.phase === 'golpe-final'
+    }) : { ok: true, mode: 'ok' };
+    if (scripted && sk) {
+      try { sk.prog(G.state).tutorialFizzle = true; } catch (e) { /* ok */ }
+    }
+    var dmg = FAGULHA_DMG * eff.fagulhaDmgMult;
+    if (!roll.ok) {
+      S.fagulhaCd = S.fagulhaCdMax = 0.55; // custo justo: recarga um tico maior
+      if (roll.mode === 'torta') {
+        var ta = baseA + (Math.random() < 0.5 ? -1 : 1) * (0.34 + Math.random() * 0.3);
+        S.shots.push({ x: px + playerDir(G) * 20, y: py,
+          vx: Math.cos(ta) * 360, vy: Math.sin(ta) * 360,
+          life: 0.55, t: 0, dmg: Math.round(dmg * 0.4), weak: true });
+        sfx(G, 'fagulha');
+      } else if (roll.mode === 'estourou') {
+        burst(S, px + playerDir(G) * 26, py, 16, '#ffd98a', 130, -20, 'streak');
+        ring(S, px + playerDir(G) * 26, py, 44, 260, '#ffb85e', 3);
+        var ppE = player(G);
+        if (typeof ppE.vx === 'number') ppE.vx -= playerDir(G) * 95; // empurrãozinho, sem dano
+      } else { // apagou na mão: brasa caindo e fumaça
+        burst(S, px + playerDir(G) * 24, py + 4, 7, '#c98a4a', 36, 90);
+      }
+      failFeedback(G, S, 'fagulha', roll, px + playerDir(G) * 24, py);
+      S.squash = 0.014;
+      if (S.onShoot) S.onShoot(false, roll);
+      return true;
+    }
+    S.fagulhaCd = S.fagulhaCdMax = FAGULHA_CD * eff.fagulhaCdMult;
+    S.shots.push({ x: px + playerDir(G) * 20, y: py,
+      vx: Math.cos(baseA) * 640, vy: Math.sin(baseA) * 640,
+      life: 1.1, t: 0, dmg: dmg });
+    if (eff.fagulhaDouble) { // Fagulha Gêmea: segunda, menor e desviada
+      var ga = baseA + (target && target.x < px ? -0.15 : 0.15);
+      S.shots.push({ x: px + playerDir(G) * 20, y: py,
+        vx: Math.cos(ga) * 610, vy: Math.sin(ga) * 610,
+        life: 1.05, t: 0, dmg: dmg * 0.6, scale: 0.68 });
+    }
     burst(S, px + playerDir(G) * 24, py, 7, '#ffd98a', 80, 0, 'streak');
     ring(S, px + playerDir(G) * 26, py, 30, 220, '#ffd98a', 2.5);
-    S.squash = -0.14; // estica ao soltar a Fagulha
-    try { var pp2 = player(G); pp2.squashVel = (pp2.squashVel || 0) - 1.7; } catch (e) {}
+    S.squash = -0.012; // impulsão da Fagulha (pose de ataque, sem esticar)
+    try { var pp2 = player(G); pp2.squashVel = (pp2.squashVel || 0) - 0.35; } catch (e) {}
     fxLight(G, px + playerDir(G) * 26, py, 90, '#ffd98a');
     sfx(G, 'fagulha');
-    if (S.onShoot) S.onShoot();
+    masteryToast(G, 'fagulha', roll.levelUp);
+    if (S.onShoot) S.onShoot(true, roll);
     return true;
   }
   function castClarao(G, S) {
-    if (!has(G, 'clarao_aprendido')) {
-      if (!S.claraoHintShown) { S.claraoHintShown = true; toast(G, 'Elian ainda não aprendeu o Clarão.'); }
-      return false;
-    }
+    if (!has(G, 'clarao_aprendido')) return false; // core explica (diegético)
     if (S.claraoCd > 0 || S.talking || S.dead) return false;
-    S.claraoCd = CLARAO_CD;
+    var sk = skillsOf(G), eff = S.eff || effOf(G);
     var px = player(G).x, py = centerY(G, S);
-    fxFlash(G, S, '#fff3d6', 0.42);
-    fxShake(G, S, 7, 0.3);
-    fxHitStop(G, S, 0.07);
-    fxBurst(G, px, py, '#ffe9b0', 36);
-    fxLight(G, px, py, CLARAO_R + 80, '#ffe9b0');
-    ring(S, px, py, CLARAO_R + 46, 720, '#fff3d6', 7);
-    ring(S, px, py, CLARAO_R + 10, 460, '#ffd98a', 4);
-    ring(S, px, py, CLARAO_R * 0.62, 560, '#ffb85e', 3);
-    burst(S, px, py, 40, '#ffe9b0', 300, -30, 'streak');
-    burst(S, px, py, 22, '#ffd98a', 170, -70);
-    S.squash = -0.2;
-    try { var pp3 = player(G); pp3.squashVel = (pp3.squashVel || 0) - 2.4; } catch (e) {}
-    sfx(G, 'clarao');
+    /* Na prática com Tomás, o primeiro Clarão sai curto de propósito:
+       o jogador aprende a falha sem cerco nenhum em volta. */
+    var scripted = false;
+    if (sk && S.phase === 'clarao') {
+      try { scripted = sk.mastery(G.state, 'clarao').casts === 0; } catch (e) { scripted = false; }
+    }
+    var roll = sk ? sk.rollCast(G.state, 'clarao', { scriptedFail: scripted })
+      : { ok: true, mode: 'ok' };
+    var radius = CLARAO_R * eff.claraoRadiusMult * (roll.ok ? 1 : eff.claraoShortFrac);
+    var cd = CLARAO_CD * eff.claraoCdMult * (roll.ok ? 1 : 0.5);
+    if (!roll.ok && S.phase === 'clarao') cd = Math.min(cd, 1.2); // prática não pune
+    S.claraoCd = S.claraoCdMax = cd;
+    fxFlash(G, S, '#fff3d6', roll.ok ? 0.42 : 0.16);
+    fxShake(G, S, roll.ok ? 7 : 2.5, 0.3);
+    if (roll.ok) fxHitStop(G, S, 0.07);
+    fxBurst(G, px, py, '#ffe9b0', roll.ok ? 36 : 14);
+    fxLight(G, px, py, radius + 80, '#ffe9b0');
+    ring(S, px, py, radius + 46, 720, '#fff3d6', roll.ok ? 7 : 4);
+    ring(S, px, py, radius + 10, 460, '#ffd98a', 4);
+    ring(S, px, py, radius * 0.62, 560, '#ffb85e', 3);
+    burst(S, px, py, roll.ok ? 40 : 16, '#ffe9b0', roll.ok ? 300 : 170, -30, 'streak');
+    burst(S, px, py, roll.ok ? 22 : 8, '#ffd98a', 170, -70);
+    S.squash = roll.ok ? -0.018 : 0.01;
+    try { var pp3 = player(G); pp3.squashVel = (pp3.squashVel || 0) - 0.45; } catch (e) {}
+    sfx(G, roll.ok ? 'clarao' : 'apagar');
+    if (!roll.ok) failFeedback(G, S, 'clarao', roll, px, py - 30);
     var hitAny = false;
     S.enemies.slice().forEach(function (e) {
-      if (!e.dead && dist(px, py, e.x, enemyCenterY(e)) <= CLARAO_R + e.r) {
+      if (!e.dead && dist(px, py, e.x, enemyCenterY(e)) <= radius + e.r) {
         hitAny = true;
-        damageEnemy(G, S, e, CLARAO_DMG, (e.x < px ? -1 : 1) * 300, 2.3);
+        /* clarão curto não machuca, mas empurra e atordoa um instante:
+           no cerco, nunca é um botão inútil */
+        damageEnemy(G, S, e,
+          roll.ok ? CLARAO_DMG * eff.claraoDmgMult : 0,
+          (e.x < px ? -1 : 1) * (roll.ok ? 300 : 130) * eff.claraoPushMult,
+          roll.ok ? CLARAO_STUN + eff.claraoStunAdd : 0.6);
       }
     });
-    if (S.onClarao) S.onClarao(hitAny);
+    if (hitAny && sk) {
+      try { masteryToast(G, 'clarao', sk.recordHit(G.state, 'clarao')); } catch (e) { /* ok */ }
+    }
+    if (roll.ok && eff.claraoHeal > 0) heal(G, S, eff.claraoHeal, null);
+    masteryToast(G, 'clarao', roll.levelUp);
+    if (S.onClarao) S.onClarao(hitAny, roll.ok, roll);
     return true;
   }
 
   function updateCombat(G, S, dt) {
+    S.diff = diffOf(G);
+    S.eff = effOf(G); // efeitos da árvore p/ este frame
     var rdt = dt;
     // hit-stop / slow-mo locais (se o core já escala, não escala duas vezes)
     S.hitStop = Math.max(0, (S.hitStop || 0) - rdt);
@@ -784,7 +1014,8 @@
     S.interactLock = Math.max(0, S.interactLock - rdt);
     S.flash = Math.max(0, S.flash - rdt * 1.7);
     S.shake = Math.max(0, S.shake - rdt * 24);
-    S.dark = lerp(S.dark, S.darkTarget, Math.min(1, rdt * 2.2));
+    // Vigília Eterna: o escuro tem teto, a lanterna nunca apaga de vez
+    S.dark = lerp(S.dark, Math.min(S.darkTarget, S.eff.darkCap), Math.min(1, rdt * 2.2));
     // letterbox / cartelas / checkpoint / morte
     if (S.letterboxT > 0) { S.letterboxT -= rdt; if (S.letterboxT <= 0) S.letterboxTarget = 0; }
     S.letterbox = lerp(S.letterbox, S.letterboxTarget, Math.min(1, rdt * 3.4));
@@ -794,7 +1025,9 @@
     if (S.dead) S.deathT += rdt;
     // lanterna tremulando ao apagar / reacender
     S.lanternFlicker = Math.max(0, S.lanternFlicker - rdt);
-    var lanternGoal = S.lanternOn ? 1 : Math.min(0.34, (S.memoriesLit || 0) * 0.13);
+    /* apagada ≠ invisível: sobra uma brasa de memória (0.12) que cresce
+       a cada memória reacendida — drama mantido, Elian legível */
+    var lanternGoal = S.lanternOn ? 1 : Math.min(0.46, 0.12 + (S.memoriesLit || 0) * 0.13);
     if (S.lanternFlicker > 0) {
       lanternGoal *= (Math.sin(S.t * 47) > -0.25 ? 1 : 0.08) * (0.45 + Math.random() * 0.55);
     }
@@ -806,10 +1039,10 @@
     S.squash = lerp(S.squash, 0, Math.min(1, rdt * 11));
     if (typeof pp.vy === 'number') {
       if (pp.onGround && !S.wasGround && S.prevVy > 300) {
-        S.squash = 0.24; // o core já achata via mola; aqui só a poeira
+        S.squash = 0.025; // flexão de pouso é pose na arte; aqui só a poeira
         burst(S, pp.x, feetY(G, S) - 2, 8, '#9a8ab8', 70, -8, 'smoke');
       }
-      if (!pp.onGround && S.wasGround && pp.vy < -260) S.squash = -0.16;
+      if (!pp.onGround && S.wasGround && pp.vy < -260) S.squash = -0.014;
       S.prevVy = pp.vy; S.wasGround = !!pp.onGround;
     }
     updateAmbient(G, S, rdt);
@@ -820,7 +1053,7 @@
       var coreHandling = st.dead || st.gameOver || st.death || st.overlay || st.paused;
       if (S.deadTimer <= 0 && !coreHandling && st.scene === S.sceneId) {
         // Rede de segurança: se o core não mostrou a tela de queda, retenta daqui.
-        setHp(G, PLAYER_MAX_HP);
+        setHp(G, maxHpOf(G));
         S.dead = false;
         gotoScene(G, S.checkpointScene);
       }
@@ -856,13 +1089,19 @@
         for (var j = 0; j < S.enemies.length; j++) {
           var e = S.enemies[j];
           if (!e.dead && dist(sh.x, sh.y, e.x, enemyCenterY(e)) <= e.r + 12) {
-            damageEnemy(G, S, e, FAGULHA_DMG, (sh.vx > 0 ? 1 : -1) * 90, 0);
+            damageEnemy(G, S, e, sh.dmg || FAGULHA_DMG, (sh.vx > 0 ? 1 : -1) * 90, 0);
+            var skHit = skillsOf(G);
+            if (skHit) { try { masteryToast(G, 'fagulha', skHit.recordHit(G.state, 'fagulha')); } catch (err) {} }
             consumed = true; break;
           }
         }
       }
       if (!consumed && S.boss && S.boss.active && S.bossHitTest && S.bossHitTest(sh.x, sh.y)) {
-        if (S.onBossHit) S.onBossHit(FAGULHA_DMG, sh);
+        if (S.onBossHit) S.onBossHit(sh.dmg || FAGULHA_DMG, sh);
+        var skBoss = skillsOf(G);
+        if (skBoss && S.phase !== 'golpe-final') {
+          try { masteryToast(G, 'fagulha', skBoss.recordHit(G.state, 'fagulha')); } catch (err) {}
+        }
         consumed = true;
       }
       if (consumed) S.shots.splice(i, 1);
@@ -899,10 +1138,11 @@
     ctx.globalCompositeOperation = 'lighter';
     S.shots.forEach(function (sh) {
       var ang = Math.atan2(sh.vy, sh.vx);
-      var pulse = 1 + Math.sin((sh.t || 0) * 34) * 0.14;
+      var pulse = (1 + Math.sin((sh.t || 0) * 34) * 0.14) *
+        (sh.weak ? 0.55 : (sh.scale || 1)); // torta sai menor e pálida
       var g = ctx.createRadialGradient(sh.x, sh.y, 0, sh.x, sh.y, 30 * pulse);
-      g.addColorStop(0, 'rgba(255,246,214,1)');
-      g.addColorStop(0.35, 'rgba(255,196,84,0.85)');
+      g.addColorStop(0, sh.weak ? 'rgba(226,222,205,0.9)' : 'rgba(255,246,214,1)');
+      g.addColorStop(0.35, sh.weak ? 'rgba(190,170,140,0.6)' : 'rgba(255,196,84,0.85)');
       g.addColorStop(1, 'rgba(255,150,40,0)');
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(sh.x, sh.y, 30 * pulse, 0, 6.283); ctx.fill();
@@ -1109,9 +1349,9 @@
       var near = lanternX == null ? 0.4 :
         clamp(1 - Math.abs(pl.x + pl.w / 2 - lanternX) / 420, 0, 1);
       var lg = ctx.createLinearGradient(pl.x, 0, pl.x + pl.w, 0);
-      lg.addColorStop(0, 'rgba(190,205,255,0.30)');
-      lg.addColorStop(0.5, 'rgba(255,214,150,' + (0.28 + near * 0.62) + ')');
-      lg.addColorStop(1, 'rgba(190,205,255,0.30)');
+      lg.addColorStop(0, 'rgba(200,215,255,0.46)');
+      lg.addColorStop(0.5, 'rgba(255,214,150,' + (0.40 + near * 0.55) + ')');
+      lg.addColorStop(1, 'rgba(200,215,255,0.46)');
       ctx.fillStyle = lg;
       ctx.fillRect(pl.x, pl.y - 5.5, pl.w, 2.6);
       ctx.fillStyle = 'rgba(255,255,255,0.10)';
@@ -1199,9 +1439,9 @@
     drawFog(ctx, t, 0.08, cam);
   }
   var SERRA_PALETTES = [
-    ['#0a1030', '#16204a', '#26305e', '#141b3d', '#0e1330', '#11162e', '#1a2044'],
-    ['#070b24', '#101736', '#1c2450', '#121a3a', '#0c112c', '#0f142c', '#182040'],
-    ['#04061a', '#0a102e', '#141c44', '#0e1534', '#090e28', '#0c1128', '#141a3c']
+    ['#141c44', '#22305e', '#34447a', '#222c56', '#1a2348', '#1e2749', '#2a3460'],
+    ['#101736', '#1b2850', '#2a3868', '#1d2750', '#161f42', '#1a2244', '#262f58'],
+    ['#0c1330', '#16224a', '#22325e', '#19234a', '#121c3e', '#161f40', '#202a52']
   ];
   function bgSerra(ctx, t, segment, cam, altitude) {
     cam = cam || 0;
@@ -1212,7 +1452,7 @@
     function pc(i) { return mixColor(lo[i], hi[i], fr); }
     if (artRoom(ctx, 'serra', t, { camX: cam, groundY: GROUND })) {
       // véu de altitude: quanto mais alto, mais fundo o azul da noite
-      ctx.fillStyle = 'rgba(6,8,30,' + ((alt - 1) * 0.13) + ')';
+      ctx.fillStyle = 'rgba(6,8,30,' + ((alt - 1) * 0.06) + ')'; // altitude escurece um fio, sem apagar a luta
       ctx.fillRect(0, 0, W, H);
       drawClouds(ctx, t, 0.26, '#1a2248', cam);
       var fxA = 884 - cam * 8, fyA = 232 - alt * 22 + Math.sin(t * 2.3) * 3;
@@ -1280,7 +1520,7 @@
     })) {
       drawClouds(ctx, t, 0.22, '#161e42', cam);
       if (dark > 0.02) {
-        ctx.fillStyle = 'rgba(3,4,16,' + (dark * 0.38) + ')';
+        ctx.fillStyle = 'rgba(3,4,16,' + (dark * 0.20) + ')'; // idem: o véu de combate já cuida do drama
         ctx.fillRect(0, 0, W, H);
       }
       // poça de luz da chama
@@ -1465,9 +1705,10 @@
     var moving = Math.abs(p.vx || 0) > 12 || !!(G.input && (G.input.left || G.input.right));
     var airH = clamp((GROUND - feet) / 190, 0, 1);
     ctx.save();
-    // invencibilidade piscante (bem visível) + anel de luz ao redor
+    // invencibilidade piscante + anel de luz ao redor (piso de alfa:
+    // piscar não pode fazer o boneco sumir no meio da luta)
     if (S.invuln > 0) {
-      if (Math.floor(t * 16) % 2 === 0) ctx.globalAlpha = 0.38;
+      if (Math.floor(t * 16) % 2 === 0) ctx.globalAlpha = 0.58;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = 'rgba(255,233,176,' + (0.35 + 0.3 * Math.sin(t * 18)) + ')';
@@ -1498,7 +1739,7 @@
           action: action, anim: action, t: t, moving: moving, onGround: p.onGround,
           vx: p.vx, vy: p.vy, lantern: false, lit: S.lanternVis > 0.25,
           hurt: S.hurtFlash > 0.3,
-          squash: clamp((typeof p.squash === 'number' ? p.squash : 0) + S.squash * 0.6, -0.38, 0.48),
+          squash: clamp((typeof p.squash === 'number' ? p.squash : 0) + S.squash * 0.6, -0.03, 0.03),
           alpha: ctx.globalAlpha
         });
         drew = true;
@@ -1511,7 +1752,11 @@
     var lx = p.x + playerDir(G) * 28 + swing * 0.4;
     var ly = feet - 47 + Math.abs(swing) * 0.55;
     S.lanternX = lx; S.lanternY = ly;
-    if (S.lanternVis > 0.04) fxLight(G, lx, ly, 120 + 150 * S.lanternVis, '#ffc46e', 0.85 * S.lanternVis);
+    /* luz própria do Elian (sempre, mesmo de lanterna apagada: brilho de
+       memória) + lanterna bem mais ampla/forte quando acesa. As luzes do
+       core são desenhadas DEPOIS do véu de escuridão da cena. */
+    fxLight(G, p.x, feet - 56, 132, '#ffe2b0', 0.10 + 0.05 * S.lanternVis);
+    if (S.lanternVis > 0.04) fxLight(G, lx, ly, 165 + 185 * S.lanternVis, '#ffc46e', 0.44 * S.lanternVis);
     drawLantern(ctx, lx, ly, S.lanternVis > 0.06, t, S.lanternVis);
   }
   function drawLantern(ctx, x, y, on, t, vis) {
@@ -1519,10 +1764,10 @@
     ctx.save();
     if (vis > 0.03) {
       var flick = 1 + Math.sin(t * 11) * 0.05 + Math.sin(t * 23) * 0.03;
-      var R = (46 + 150 * vis) * flick;
+      var R = (70 + 205 * vis) * flick;
       var g = ctx.createRadialGradient(x, y, 4, x, y, R);
-      g.addColorStop(0, 'rgba(255,228,168,' + (0.52 * vis) + ')');
-      g.addColorStop(0.45, 'rgba(255,186,96,' + (0.22 * vis) + ')');
+      g.addColorStop(0, 'rgba(255,228,168,' + (0.22 * vis) + ')');
+      g.addColorStop(0.45, 'rgba(255,186,96,' + (0.12 * vis) + ')');
       g.addColorStop(1, 'rgba(255,160,70,0)');
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.fill();
@@ -1542,9 +1787,12 @@
     ctx.strokeStyle = '#3a2c1e'; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.arc(x, y - 13, 6, Math.PI, 0); ctx.stroke();
     ctx.fillStyle = '#4a3826'; ctx.fillRect(x - 9, y - 13, 18, 5);
-    ctx.fillStyle = vis > 0.25 ? '#ffd98a' : (vis > 0.05 ? '#a87c46' : '#3c4258');
+    /* vidro apagado ainda lê como objeto (azul-luar + contorno claro):
+       na fase da lanterna apagada dá pra ver onde ela está na mão dele */
+    ctx.fillStyle = vis > 0.25 ? '#ffd98a' : (vis > 0.05 ? '#c08d4e' : '#5a6c96');
     ctx.fillRect(x - 8, y - 8, 16, 19);
-    ctx.strokeStyle = '#33261a'; ctx.lineWidth = 2; ctx.strokeRect(x - 8, y - 8, 16, 19);
+    ctx.strokeStyle = vis > 0.05 ? '#33261a' : 'rgba(205,220,255,0.85)';
+    ctx.lineWidth = 2; ctx.strokeRect(x - 8, y - 8, 16, 19);
     if (vis > 0.05) drawFlameAt(ctx, x, y + 9, 0.34 * (0.4 + vis * 0.6), t);
     ctx.fillStyle = '#4a3826'; ctx.fillRect(x - 9, y + 11, 18, 4);
     ctx.restore();
@@ -1616,8 +1864,8 @@
     var cy = enemyCenterY(e);
     ctx.save(); ctx.translate(e.x, e.y); ctx.scale(e.dir, 1);
     var wob = Math.sin(t * 6 + e.t * 3) * 3;
-    var body = e.flash > 0 ? '#cfc4ff' : '#171233';
-    var rim = e.flash > 0 ? '#ffffff' : 'rgba(140,120,230,0.55)';
+    var body = e.flash > 0 ? '#cfc4ff' : '#2c2158';
+    var rim = e.flash > 0 ? '#ffffff' : 'rgba(185,165,255,0.9)';
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath(); ctx.ellipse(0, 5, e.r, 7, 0, 0, 6.283); ctx.fill();
     if (e.type === 'rastejante') {
@@ -1699,19 +1947,22 @@
   }
   function drawEnemy(ctx, e, t, S) {
     var shakeX = (e.type === 'investidora' && e.state === 'telegraph') ? Math.sin(t * 55) * 2.6 : 0;
-    // telegrafia da investida: faixa vermelha pulsante + chevrons correndo
-    if (e.type === 'investidora' && e.state === 'telegraph') {
+    // telegrafia da investida/bote: faixa vermelha pulsante + chevrons
+    if ((e.type === 'investidora' && e.state === 'telegraph') ||
+        (e.type === 'rastejante' && e.state === 'lungeTele')) {
+      var teleLen = e.type === 'investidora' ? 340 : 150;
       ctx.save();
       var pulse = 0.4 + 0.45 * Math.abs(Math.sin(t * 13));
-      var grad = ctx.createLinearGradient(e.x, 0, e.x + e.dashDir * 320, 0);
+      var grad = ctx.createLinearGradient(e.x, 0, e.x + e.dashDir * teleLen, 0);
       grad.addColorStop(0, 'rgba(255,80,64,' + pulse + ')');
       grad.addColorStop(1, 'rgba(255,80,64,0.02)');
       ctx.fillStyle = grad;
-      ctx.fillRect(Math.min(e.x, e.x + e.dashDir * 320), GROUND - 13, 320, 11);
+      ctx.fillRect(Math.min(e.x, e.x + e.dashDir * teleLen), GROUND - 13, teleLen, 11);
       ctx.strokeStyle = 'rgba(255,120,100,' + pulse + ')';
       ctx.lineWidth = 3.4; ctx.lineCap = 'round';
       for (var ci = 0; ci < 4; ci++) {
         var cx = e.x + e.dashDir * (56 + ci * 66 + ((t * 190) % 66));
+        if (Math.abs(cx - e.x) > teleLen) continue;
         ctx.beginPath();
         ctx.moveTo(cx - e.dashDir * 9, GROUND - 24);
         ctx.lineTo(cx + e.dashDir * 5, GROUND - 15);
@@ -1731,7 +1982,7 @@
       ctx.lineDashOffset = -t * 46;
       ctx.beginPath();
       ctx.moveTo(e.x + e.dir * 22, e.y - 6);
-      ctx.lineTo(S.playerX, GROUND - 50);
+      ctx.lineTo(e.aimX == null ? S.playerX : e.aimX, GROUND - 50);
       ctx.stroke();
       ctx.restore();
     }
@@ -1811,55 +2062,91 @@
       ctx.restore();
     });
   }
-  // olhos brilhando através da escuridão (fase 3: só olhos no preto)
+  /* Olhos + silhueta brilhando ATRAVÉS do véu de escuridão (desenhado
+     depois dele): fora do foco da lanterna a Sombra continua legível —
+     contorno violeta suave + olhos grandes. Na fase 3 (lanterna
+     apagada) o chefão é silhueta/olhos, nunca breu ilegível. */
   function drawEyesOverlay(ctx, S, t) {
-    if (S.dark < 0.35) return;
+    if (S.dark < 0.16) return;
+    var k = clamp((S.dark - 0.35) / 0.55, 0, 1); // silhueta só ganha força no escuro de verdade
     ctx.save();
+    function silhouette(x, y, rx, ry) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(120,96,220,' + (0.03 + 0.06 * k) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = 'rgba(196,178,255,' + (0.16 + 0.34 * k) + ')';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.283); ctx.stroke();
+      ctx.restore();
+    }
     ctx.globalCompositeOperation = 'lighter';
     function eyes(x, y, gap, r, color) {
       ctx.fillStyle = color;
-      ctx.shadowColor = color; ctx.shadowBlur = 14;
+      ctx.shadowColor = color; ctx.shadowBlur = 12;
       ctx.beginPath(); ctx.ellipse(x - gap, y, r, r * 1.3, 0, 0, 6.283); ctx.fill();
       ctx.beginPath(); ctx.ellipse(x + gap, y, r, r * 1.3, 0, 0, 6.283); ctx.fill();
       ctx.shadowBlur = 0;
     }
     S.enemies.forEach(function (e) {
+      var dims = e.type === 'tecela' ? [38, 84] :
+        e.type === 'investidora' ? [60, 54] : [48, 36];
+      var sc = enemyScale(e);
+      silhouette(e.x, enemyCenterY(e) - (e.type === 'tecela' ? 8 : 2),
+        dims[0] * sc, dims[1] * sc);
       var blink = Math.sin(t * 0.9 + e.t * 2) > 0.97 ? 0.15 : 1;
       var col = e.state === 'telegraph' ? '#ff5a4a' : (e.type === 'tecela' ? '#b8a6ff' : '#ffd76a');
-      eyes(e.x + e.dir * 12, enemyCenterY(e) - 8, 8, 3.4 * blink, col);
+      eyes(e.x + e.dir * 12, enemyCenterY(e) - 8, 8.5, 3.8 * blink, col);
     });
     if (S.boss && S.boss.active) {
-      var b = S.boss;
+      var b = S.boss, bs = b.scale || 0.92;
+      silhouette(b.x, b.y - 132 * bs, 98 * bs, 142 * bs);
       var open = b.eyesOpen == null ? 1 : b.eyesOpen;
-      if (open > 0.05) eyes(b.x, b.y - 212 * (b.scale || 1), 26, 7.5 * open, '#ffe08a');
-      if (open > 0.45) eyes(b.x, b.y - 182 * (b.scale || 1), 15, 4.2 * open, '#ff8a6a');
-      if (open > 0.8) eyes(b.x, b.y - 152 * (b.scale || 1), 34, 3 * open, '#c9b8ff');
+      if (open > 0.05) eyes(b.x, b.y - 212 * bs, 26, 7.2 * open, '#ffe08a');
+      if (open > 0.45) eyes(b.x, b.y - 182 * bs, 15, 5 * open, '#ff8a6a');
+      if (open > 0.8) eyes(b.x, b.y - 152 * bs, 34, 3.6 * open, '#c9b8ff');
     }
     ctx.restore();
   }
 
   /* ---------------- HUD de habilidades + escuridão ---------------- */
   function drawAbilityHud(G, ctx, S, t) {
+    var fagulhaKnown = has(G, 'fagulha_aprendida');
     var claraoKnown = has(G, 'clarao_aprendido');
     UI.claraoBtn = claraoKnown ? { x: 896, y: 252, r: 33 } : null;
     UI.onClarao = claraoKnown ? function () {} : null;
-    // Fagulha (recarga)
+    if (!fagulhaKnown && !claraoKnown) return; // sem poderes, sem botões
+    var sk = skillsOf(G);
+    function masteryTag(spell, x, y) {
+      if (!sk) return;
+      try {
+        var m = sk.mastery(G.state, spell);
+        var fail = Math.round(sk.failChance(G.state, spell) * 100);
+        ctx.font = 'bold 10.5px sans-serif';
+        ctx.fillStyle = fail >= 20 ? '#ffb08a' : (fail >= 8 ? '#ffd98a' : '#a8e6a1');
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('✦'.repeat(m.level + 1) + ' falha ' + fail + '%', x, y);
+      } catch (e) { /* HUD nunca quebra */ }
+    }
     ctx.save();
+    if (fagulhaKnown) {
     ctx.globalAlpha = 0.92;
-    ctx.fillStyle = 'rgba(16,14,38,0.72)';
+    ctx.fillStyle = 'rgba(14,12,36,0.88)';
     ctx.beginPath(); ctx.arc(896, 168, 27, 0, 6.283); ctx.fill();
-    ctx.strokeStyle = S.fagulhaCd <= 0 ? '#ffd98a' : 'rgba(255,217,138,0.35)';
+    ctx.strokeStyle = S.fagulhaCd <= 0 ? '#ffd98a' : 'rgba(255,217,138,0.60)';
     ctx.lineWidth = 2.4; ctx.stroke();
     if (S.fagulhaCd > 0) {
       ctx.fillStyle = 'rgba(10,8,26,0.66)';
       ctx.beginPath(); ctx.moveTo(896, 168);
-      ctx.arc(896, 168, 27, -Math.PI / 2, -Math.PI / 2 + (S.fagulhaCd / FAGULHA_CD) * Math.PI * 2);
+      ctx.arc(896, 168, 27, -Math.PI / 2, -Math.PI / 2 + (S.fagulhaCd / (S.fagulhaCdMax || FAGULHA_CD)) * Math.PI * 2);
       ctx.closePath(); ctx.fill();
     }
     ctx.font = '21px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('⚔', 896, 169);
     ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#e8e2ff';
     ctx.fillText('J/F', 896, 205);
+    masteryTag('fagulha', 896, 219);
+    }
     // Clarão (botão ✨ tocável)
     if (claraoKnown) {
       var ready = S.claraoCd <= 0;
@@ -1872,14 +2159,14 @@
         ctx.beginPath(); ctx.arc(896, 252, 38 + Math.sin(t * 5) * 3, 0, 6.283); ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = ready ? 'rgba(84,58,16,0.85)' : 'rgba(16,14,38,0.72)';
+      ctx.fillStyle = ready ? 'rgba(96,66,18,0.92)' : 'rgba(14,12,36,0.88)';
       ctx.beginPath(); ctx.arc(896, 252, 33 * pulse, 0, 6.283); ctx.fill();
-      ctx.strokeStyle = ready ? '#ffe9b0' : 'rgba(255,233,176,0.35)';
+      ctx.strokeStyle = ready ? '#ffe9b0' : 'rgba(255,233,176,0.60)';
       ctx.lineWidth = 2.6; ctx.stroke();
       if (!ready) {
         ctx.fillStyle = 'rgba(10,8,26,0.66)';
         ctx.beginPath(); ctx.moveTo(896, 252);
-        ctx.arc(896, 252, 33, -Math.PI / 2, -Math.PI / 2 + (S.claraoCd / CLARAO_CD) * Math.PI * 2);
+        ctx.arc(896, 252, 33, -Math.PI / 2, -Math.PI / 2 + (S.claraoCd / (S.claraoCdMax || CLARAO_CD)) * Math.PI * 2);
         ctx.closePath(); ctx.fill();
         ctx.font = 'bold 15px sans-serif'; ctx.fillStyle = '#fff';
         ctx.fillText(Math.ceil(S.claraoCd), 896, 253);
@@ -1889,6 +2176,7 @@
       }
       ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#e8e2ff';
       ctx.fillText('L', 896, 296);
+      masteryTag('clarao', 896, 310);
     }
     ctx.restore();
   }
@@ -1900,19 +2188,28 @@
       var lx = S.lanternX == null ? player(G).x : S.lanternX;
       var ly = S.lanternY == null ? centerY(G, S) : S.lanternY;
       var flick = 1 + Math.sin(S.t * 11) * 0.025 + Math.sin(S.t * 23) * 0.015;
-      var radius = (lerp(520, 148, Math.pow(S.dark, 0.85)) +
-        (S.memoriesLit || 0) * 74) * (0.35 + S.lanternVis * 0.65) * flick;
-      radius = Math.max(radius, 74 + (S.memoriesLit || 0) * 40);
+      /* Véu de escuridão com PISO de legibilidade (feedback do Jean:
+         "na luta a luz nem dá pra ver o boneco"). Antes: raio 148–520
+         encolhendo p/ 74px com a lanterna apagada e borda a 97% de
+         preto — serra trecho III e fase 3 viravam breu. Agora o
+         círculo é bem maior, o mínimo é 190px e a borda fecha em
+         62% no escuro máximo: drama noturno sem apagar personagens,
+         plataformas e inimigos (olhos/silhueta vêm por cima). */
+      var lanternMult = (S.eff || effOf(G)).lanternRadiusMult; // Pavio Longo
+      var radius = (lerp(640, 300, Math.pow(S.dark, 0.85)) +
+        (S.memoriesLit || 0) * 70) * (0.55 + S.lanternVis * 0.45) * flick * lanternMult;
+      radius = Math.max(radius, (190 + (S.memoriesLit || 0) * 46) * lanternMult);
       var g = ctx.createRadialGradient(lx, ly, radius * 0.22, lx, ly, radius * 1.55);
-      g.addColorStop(0, 'rgba(2,3,12,0)');
-      g.addColorStop(0.42, 'rgba(2,3,12,' + (0.30 * S.dark) + ')');
-      g.addColorStop(0.72, 'rgba(2,3,14,' + (0.78 * S.dark) + ')');
-      g.addColorStop(1, 'rgba(1,2,10,' + (0.97 * S.dark) + ')');
+      g.addColorStop(0, 'rgba(4,6,20,0)');
+      g.addColorStop(0.45, 'rgba(4,6,20,' + (0.16 * S.dark) + ')');
+      g.addColorStop(0.75, 'rgba(4,6,22,' + (0.44 * S.dark) + ')');
+      g.addColorStop(1, 'rgba(3,4,18,' + (0.62 * S.dark) + ')');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      // calor da lanterna dentro do círculo de luz
+      /* calor dentro do círculo: lanterna acesa esquenta forte; apagada,
+         sobra o calor de memória ao redor do Elian (nunca zero) */
       ctx.globalCompositeOperation = 'lighter';
-      var warm = ctx.createRadialGradient(lx, ly, 4, lx, ly, radius * 0.85);
-      warm.addColorStop(0, 'rgba(255,205,125,' + (0.20 * S.lanternVis) + ')');
+      var warm = ctx.createRadialGradient(lx, ly, 4, lx, ly, radius * 0.95);
+      warm.addColorStop(0, 'rgba(255,205,125,' + (0.07 + 0.07 * S.lanternVis) + ')');
       warm.addColorStop(1, 'rgba(255,180,95,0)');
       ctx.fillStyle = warm; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'source-over';
@@ -2046,12 +2343,23 @@
       S.nameCard = { title: 'A Chama da Serra', sub: 'C A P Í T U L O   I I', t: 0, life: 3.6 };
       fxAmbient(G, 'entardecer');
       S.tomasX = 430; S.tomasDir = -1; S.piuT = 0; S.shotDone = false;
+      S.treinoOk = 0; S.treinoFalhou = false;
       if (G.state) { G.state.chapter = 2; G.state.showHp = false; }
       // começo do capítulo: zera o progresso do cap. 2 (replay/retry limpos)
       flag(G, 'cap2_iniciado', true);
       flag(G, 'lanterna_recebida', true);
       flag(G, 'cap2_trecho', 1);
+      /* Elian começa SEM poderes: Fagulha/Clarão são aprendidos em cena
+         (treino instável aqui, Clarão na serra). A árvore/maestria em
+         flags.prog NÃO é zerada — replay não perde o que já acendeu. */
+      flag(G, 'fagulha_aprendida', false);
+      flag(G, 'fagulha_treino_ok', false);
       flag(G, 'clarao_aprendido', false);
+      flag(G, 'trecho_limpo_1', false);
+      flag(G, 'trecho_limpo_2', false);
+      flag(G, 'trecho_limpo_3', false);
+      flag(G, 'santuario_entrou', false);
+      flag(G, 'lanterna_reacendida_chefe', false);
       flag(G, 'fagulhas_memoria', 0);
       flag(G, 'memoria_fagulha_1', false);
       flag(G, 'memoria_fagulha_2', false);
@@ -2064,27 +2372,51 @@
       flag(G, 'memoria_piu', false);
       flag(G, 'jogo_concluido', false);
       flag(G, 'final_visto', false);
-      setHp(G, PLAYER_MAX_HP);
+      setHp(G, maxHpOf(G));
       spawnPlayer(G, 200, 1);
       music(G, 'noite');
       objective(G, 'Capítulo II — A Chama da Serra');
       checkpoint(G, 'cap2-inicio');
-      S.onShoot = function () {
-        if (S.phase === 'teste' && !S.shotDone) {
-          S.shotDone = true;
-          setTimeout(function () {
-            if (inicioState !== S) return;
-            say(G, S, [
-              { who: 'Tomás', text: 'Isso. Viu? A Fagulha não é raiva, passarinho. É lembrança acesa. As Sombras não suportam ser lembradas do que já foram.' },
-              { who: 'Elian', text: 'E se elas chamarem com a sua voz de novo, vô?' },
-              { who: 'Tomás', text: 'Aí você lembra do aviso: quem conhece a casa bate na porta. Voz que chama do escuro, a gente não responde de primeira. Nunca.' },
-              { who: 'Tomás', text: 'Vem. A trilha da serra espera — e o Piu já foi na frente, o exibido.' }
-            ], function () {
-              S.phase = 'seguir';
-              objective(G, 'Siga Tomás pela trilha da serra →');
-            });
-          }, 450);
+      S.onShoot = function (ok) {
+        if (S.phase !== 'teste' || S.shotDone) return;
+        if (!ok) {
+          if (!S.treinoFalhou) {
+            S.treinoFalhou = true;
+            setTimeout(function () {
+              if (inicioState !== S || S.phase !== 'teste' || S.shotDone) return;
+              say(G, S, [
+                { who: 'Elian', text: 'Apagou! Eu fiz errado, vô?' },
+                { who: 'Tomás', text: 'Fez igualzinho a todo guardião na primeira vez — inclusive eu, e a sua avó. A fagulha apaga, sai torta, estoura cedo… e cada tentativa firma a mão. Sem raiva, passarinho: raiva apaga. Lembrança acende.' },
+                { who: 'Tomás', text: 'De novo. Pensa na broa quentinha, no Piu no teu dedo… e solta. Quero ver três acesas no ar.' }
+              ], function () {
+                objective(G, 'Treino da Fagulha: acerte 3 no ar (' + S.treinoOk + '/3) — se apagar, tenta de novo');
+              });
+            }, 650);
+          }
+          return;
         }
+        S.treinoOk++;
+        if (S.treinoOk < 3) {
+          objective(G, 'Treino da Fagulha: acerte 3 no ar (' + S.treinoOk + '/3) — se apagar, tenta de novo');
+          spawnFloat(S, player(G).x, feetY(G, S) - 130, S.treinoOk + '/3 ✦', '#ffe9b0', 20);
+          return;
+        }
+        S.shotDone = true;
+        flag(G, 'fagulha_treino_ok', true);
+        saveGame(G);
+        setTimeout(function () {
+          if (inicioState !== S) return;
+          say(G, S, [
+            { who: 'Tomás', text: 'Isso! Três acesas. Viu? A Fagulha não é raiva, passarinho. É lembrança acesa. As Sombras não suportam ser lembradas do que já foram.' },
+            { who: 'Tomás', text: 'Ela ainda vai falhar lá em cima — mão de nove anos, né. Mas cada memória que você guardar firma um nó na tua constelação. Fecha os olhos e lembra: tecla H, ou o botão 🌟. É a tua Árvore de Habilidades.' },
+            { who: 'Elian', text: 'E se elas chamarem com a sua voz de novo, vô?' },
+            { who: 'Tomás', text: 'Aí você lembra do aviso: quem conhece a casa bate na porta. Voz que chama do escuro, a gente não responde de primeira. Nunca.' },
+            { who: 'Tomás', text: 'Vem. A trilha da serra espera — e o Piu já foi na frente, o exibido.' }
+          ], function () {
+            S.phase = 'seguir';
+            objective(G, 'Siga Tomás pela trilha da serra → (árvore de habilidades: H)');
+          });
+        }, 450);
       };
       say(G, S, [
         { who: 'Narrador', text: 'O entardecer caía sobre Brumavale quando Elian contou tudo: o silêncio do largo, a sombra atrás do poço, a voz igualzinha à do avô chamando “passarinho”.' },
@@ -2093,13 +2425,15 @@
         { who: 'Tomás', text: 'Uma das Sete Chamas da Vigília. Sua avó Lúcia guardou essa chama antes de mim. Hoje ela está fraca — e algo do outro lado do Véu aprendeu o seu apelido.' },
         { who: 'Tomás', text: 'Toma. A Lanterna da Vigília. Ela não queima a mão de quem guarda; ela responde à memória. Onde a luz dela toca, a Sombra lembra que já foi gente — e recua.' },
         { who: 'Elian', text: 'Ela tá… quentinha. Parece coração.' },
-        { who: 'Tomás', text: 'É porque reconheceu você. Agora escuta: a lanterna também sabe se defender. Pensa numa lembrança boa, aponta… e solta. Chamamos isso de Fagulha.' },
-        { who: 'Tomás', text: 'Testa aí, no ar mesmo: tecla J ou F — no celular, o botão ⚔. Sem medo, passarinho.' }
+        { who: 'Tomás', text: 'É porque reconheceu você. Mas escuta bem: a lanterna é dela — a tua luz ainda não existe, Elian. Poder de guardião não nasce pronto; se aprende, errando.' },
+        { who: 'Tomás', text: 'O primeiro feitiço chama Fagulha: pensa numa lembrança boa, aponta… e solta. Só que a primeira de todo guardião apaga na mão. A tua também vai. E tá tudo bem.' },
+        { who: 'Elian', text: 'Vai apagar? Então pra quê tentar, vô?' },
+        { who: 'Tomás', text: 'Pra segunda. E pra terceira. Testa aí, no ar mesmo: tecla J ou F — no celular, o botão ⚔. Sem medo, passarinho.' }
       ], function () {
         flag(G, 'fagulha_aprendida', true);
         S.phase = 'teste';
-        objective(G, 'Teste a Fagulha: J/F ou botão ⚔');
-        toast(G, 'Fagulha aprendida! J/F ou ⚔ — projétil de luz.');
+        objective(G, 'Treino da Fagulha: acerte 3 no ar (0/3) — J/F ou ⚔');
+        toast(G, 'Fagulha instável aprendida! Ela pode apagar no começo — é normal.');
       });
     },
     exit: function () { UI.claraoBtn = null; UI.onClarao = null; UI.onTap = null; },
@@ -2127,7 +2461,7 @@
       // falar com Tomás de novo: dica curta
       if (!S.talking && S.phase !== 'partida' && Math.abs(p.x - S.tomasX) < 62 && actionPressed(G, S)) {
         var hint = S.phase === 'teste'
-          ? 'Testa a Fagulha, passarinho: J ou F, ou o botão ⚔. Pensa numa lembrança boa e solta.'
+          ? 'Três acesas no ar, passarinho: J ou F, ou o botão ⚔. Se apagar, respira e tenta de novo — errar também ensina.'
           : 'Fica perto da luz, Elian. E lembra: voz do escuro não se responde de primeira.';
         say(G, S, [{ who: 'Tomás', text: hint }], function () {});
       } else {
@@ -2151,7 +2485,8 @@
       drawProjectiles(ctx, S);
       drawParticles(ctx, S);
       if (!S.talking && S.phase === 'teste') {
-        promptBubble(ctx, player(G).x, feetY(G, S) - 128, '⚔  J/F — Fagulha!', S.t);
+        promptBubble(ctx, player(G).x, feetY(G, S) - 128,
+          '⚔  J/F — Fagulha (' + (S.treinoOk || 0) + '/3)', S.t);
       } else if (!S.talking && S.phase === 'seguir') {
         promptBubble(ctx, 852, GROUND - 120, 'trilha da serra →', S.t);
       }
@@ -2189,7 +2524,7 @@
     var memY = [352, 300, 352][segment - 1];
     S.coletavel = has(G, 'memoria_fagulha_' + segment) ? null : { x: memX, y: memY, segment: segment };
     flag(G, 'cap2_trecho', segment);
-    setHp(G, PLAYER_MAX_HP);
+    setHp(G, maxHpOf(G));
     spawnPlayer(G, 96, 1);
     checkpoint(G, 'cap2-serra');
     S.ambientKind = 'serra';
@@ -2233,22 +2568,43 @@
       });
     }
   }
-  function serraWaves(segment) {
-    if (segment === 1) return [
-      [{ type: 'rastejante', x: 720, delay: 0.4 }],
-      [{ type: 'rastejante', x: 780, delay: 0.3 }, { type: 'rastejante', x: 600, delay: 1.6 }]
+  /* Ondas com cerco (Sombras dos dois lados) e combinações: trecho I
+     ensina o cerco, II mistura investida + flanco, III junta orbes,
+     investida e flanco. Difícil soma uma Rastejante na última onda;
+     Fácil tira a última Sombra dela. */
+  function serraWaves(segment, diff) {
+    var waves;
+    if (segment === 1) waves = [
+      [{ type: 'rastejante', x: 720, delay: 0.4 },
+       { type: 'rastejante', x: 180, delay: 1.2 }],
+      [{ type: 'rastejante', x: 780, delay: 0.3 },
+       { type: 'rastejante', x: 600, delay: 0.9 },
+       { type: 'rastejante', x: 160, delay: 2.0 }]
     ];
-    if (segment === 2) return [
-      [{ type: 'investidora', x: 740, delay: 0.4 }],
-      [{ type: 'rastejante', x: 640, delay: 0.3 }, { type: 'investidora', x: 820, delay: 1.8 }]
+    else if (segment === 2) waves = [
+      [{ type: 'investidora', x: 740, delay: 0.4 },
+       { type: 'rastejante', x: 200, delay: 1.4 }],
+      [{ type: 'rastejante', x: 640, delay: 0.3 },
+       { type: 'investidora', x: 820, delay: 1.0 },
+       { type: 'rastejante', x: 180, delay: 2.6 }]
     ];
-    return [
-      [{ type: 'tecela', x: 720, delay: 0.4 }, { type: 'rastejante', x: 620, delay: 1.4 }],
-      [{ type: 'investidora', x: 800, delay: 0.4 }, { type: 'tecela', x: 300, delay: 2.0 }]
+    else waves = [
+      [{ type: 'tecela', x: 720, delay: 0.4 },
+       { type: 'rastejante', x: 620, delay: 0.8 },
+       { type: 'rastejante', x: 170, delay: 2.2 }],
+      [{ type: 'investidora', x: 800, delay: 0.4 },
+       { type: 'tecela', x: 300, delay: 1.1 },
+       { type: 'rastejante', x: 150, delay: 2.8 }]
     ];
+    var extra = diff ? diff.extraWave : 0;
+    var last = waves[waves.length - 1];
+    if (extra > 0) last.push({ type: 'rastejante', x: 860, delay: 4.0 });
+    else if (extra < 0 && last.length > 2) last.pop();
+    return waves;
   }
   function serraStartWaves(G, S) {
-    S.waves = serraWaves(S.segment);
+    S.diff = diffOf(G);
+    S.waves = serraWaves(S.segment, S.diff);
     S.waveIndex = 0;
     serraSpawnWave(G, S);
     objective(G, 'Espante as Sombras do trecho ' + ['I', 'II', 'III'][S.segment - 1] + ' — Fagulha: J/F ou ⚔');
@@ -2259,6 +2615,8 @@
     S.spawnTimer = 0;
   }
   function serraSegmentCleared(G, S) {
+    flag(G, 'trecho_limpo_' + S.segment, true); // ponto de memória (skills.js)
+    saveGame(G);
     if (S.segment === 1 && !has(G, 'clarao_aprendido')) {
       S.phase = 'clarao';
       S.tomasX = 300; S.tomasDir = -1;
@@ -2266,12 +2624,12 @@
         { who: 'Elian', text: 'Foram embora… Minha mão tá tremendo, vô.' },
         { who: 'Tomás', text: 'Tremendo e acesa. Escuta, passarinho: quando elas cercarem — e elas vão cercar — a Fagulha não basta. Aí você abre o peito e solta tudo de uma vez.' },
         { who: 'Tomás', text: 'Isso é o Clarão: empurra e atordoa tudo em volta. Custa caro, demora pra voltar — tecla L, ou o botão ✨. Usa só quando precisar.' },
-        { who: 'Tomás', text: 'Testa agora, com calma. Pensa na broa, no Piu, na janela acesa… e solta.' }
+        { who: 'Tomás', text: 'E ó: no começo ele sai curto, fraquinho, que nem bocejo de chama. Não é defeito teu — é aprendizado. Testa agora, com calma: pensa na broa, no Piu, na janela acesa… e solta.' }
       ], function () {
         flag(G, 'clarao_aprendido', true);
         S.claraoCd = 0;
-        objective(G, 'Teste o Clarão: L ou botão ✨');
-        toast(G, 'Clarão aprendido! L ou ✨ — empurra e atordoa Sombras ao redor.');
+        objective(G, 'Teste o Clarão: L ou botão ✨ (se sair curto, tenta de novo)');
+        toast(G, 'Clarão instável aprendido! L ou ✨ — no começo pode sair curto.');
       });
       return;
     }
@@ -2289,7 +2647,7 @@
         flag(G, 'serra_concluida', true);
         S.gateOpen = true;
         objective(G, 'Entre no santuário da chama →');
-        heal(G, S, PLAYER_MAX_HP, 'A luz da lanterna te aquece');
+        heal(G, S, 35, 'A luz da lanterna te aquece');
       });
       return;
     }
@@ -2299,7 +2657,7 @@
     burst(S, 856, GROUND - 110, 30, '#ffd98a', 140, -70);
     ring(S, 856, GROUND - 110, 170, 380, '#ffe9b0', 4);
     sfx(G, 'porta');
-    heal(G, S, 40, 'Tomás divide um gole de chá quente');
+    heal(G, S, 25, 'Tomás divide um gole de chá quente');
     objective(G, 'Trecho limpo — siga a trilha →');
     toast(G, 'O caminho abriu. Siga pela trilha →');
   }
@@ -2324,22 +2682,36 @@
       if (G.state) { G.state.chapter = 2; G.state.showHp = true; }
       flag(G, 'fagulha_aprendida', true);
       music(G, 'noite');
-      S.onClarao = function () {
-        if (S.phase === 'clarao' && !S.claraoPracticed) {
-          S.claraoPracticed = true;
-          setTimeout(function () {
-            if (serraState !== S) return;
-            say(G, S, [
-              { who: 'Tomás', text: 'Isso! Sentiu? O Clarão é a casa inteira acendendo de uma vez. Guarda ele pro cerco, passarinho.' },
-              { who: 'Tomás', text: 'Vem. A serra aperta daqui pra cima — e a chama não espera.' }
-            ], function () {
-              S.phase = 'limpo';
-              S.gateOpen = true;
-              heal(G, S, 40, 'Tomás divide um gole de chá quente');
-              objective(G, 'Trecho limpo — siga a trilha →');
-            });
-          }, 500);
+      S.onClarao = function (hitAny, ok) {
+        if (S.phase !== 'clarao' || S.claraoPracticed) return;
+        if (!ok) {
+          if (!S.claraoFalhou) {
+            S.claraoFalhou = true;
+            setTimeout(function () {
+              if (serraState !== S || S.phase !== 'clarao' || S.claraoPracticed) return;
+              say(G, S, [
+                { who: 'Elian', text: 'Saiu só um brilhinho, vô…' },
+                { who: 'Tomás', text: 'Clarão curto. Acontece com todo aprendiz — e mesmo curto ele empurra quem tiver colado em você. Respira fundo, lembra da casa inteira… e solta de novo.' }
+              ], function () {
+                objective(G, 'Teste o Clarão de novo: L ou botão ✨');
+              });
+            }, 600);
+          }
+          return;
         }
+        S.claraoPracticed = true;
+        setTimeout(function () {
+          if (serraState !== S) return;
+          say(G, S, [
+            { who: 'Tomás', text: 'Isso! Sentiu? O Clarão é a casa inteira acendendo de uma vez. Guarda ele pro cerco, passarinho — e lembra que ele ainda pode sair curto até a mão firmar.' },
+            { who: 'Tomás', text: 'Vem. A serra aperta daqui pra cima — e a chama não espera.' }
+          ], function () {
+            S.phase = 'limpo';
+            S.gateOpen = true;
+            heal(G, S, 25, 'Tomás divide um gole de chá quente');
+            objective(G, 'Trecho limpo — siga a trilha → (árvore: H)');
+          });
+        }, 500);
       };
       var segment = clamp(flagVal(G, 'cap2_trecho', 1) | 0, 1, 3);
       if (has(G, 'serra_concluida')) segment = 3;
@@ -2407,7 +2779,7 @@
           spawnFloat(S, c.x, c.y - 44, 'memória ' + count + '/3', '#ffe9b0', 20);
           sfx(G, 'item');
           toast(G, MEMORIA_TEXTOS[c.segment - 1] + '  (' + count + '/3)');
-          heal(G, S, 15, null);
+          heal(G, S, 10 * effOf(G).memoryHealMult, null); // Memória Viva dobra
           saveGame(G);
         }
       }
@@ -2430,7 +2802,7 @@
       var S = serraState; if (!S) return;
       ctx.save(); applyShake(ctx, S);
       bgSerra(ctx, S.t, S.segment || 1, S.camX, S.altitude);
-      drawPlatforms(ctx, SERRA_PLATFORMS, '#232a4e', '#2e4a3e', S.t, S.lanternX);
+      drawPlatforms(ctx, SERRA_PLATFORMS, '#39436e', '#41634f', S.t, S.lanternX);
       // coletável
       if (S.coletavel) {
         var c = S.coletavel, bobY = c.y + Math.sin(S.t * 3) * 6;
@@ -2510,7 +2882,41 @@
      Golpe final: responder com o próprio nome + Fagulha.
      ================================================================ */
   var santuarioState = null;
-  var BOSS_MAX_HP = 440;
+  /* 740 no Normal (≈12 Fagulhas firmes por fase, fora janelas de
+     punição x1.6); escala com a dificuldade na entrada da cena. */
+  var BOSS_MAX_HP = 740;
+  var BOSS_ORB_DMG = 16, BOSS_ORB_SPEED = 246;
+  var BOSS_CONTACT_DMG = 16, BOSS_DASH_DMG = 24, BOSS_DASH_SPEED = 575;
+
+  /* Orbe de voz do Chamador: telegrafa 0.6s (orbe crescendo + linha de
+     mira, ver drawBoss) e só então dispara — sempre desviável. */
+  function bossFireOrbs(G, S, count) {
+    var b = S.boss, px = player(G).x, py = centerY(G, S);
+    for (var i = 0; i < count; i++) {
+      var a = Math.atan2(py - (b.y - 130), px - b.x) +
+        (count > 1 ? (i - (count - 1) / 2) * 0.17 : 0);
+      S.orbs.push({ x: b.x, y: b.y - 130,
+        vx: Math.cos(a) * b.orbSpeed, vy: Math.sin(a) * b.orbSpeed,
+        life: 5, dmg: b.orbDmg, t: 0 });
+    }
+    burst(S, b.x, b.y - 130, 12, '#b9a7ff', 90, 0);
+    sfx(G, 'fagulha');
+  }
+  function bossOrbTick(G, S, dt, every, count) {
+    var b = S.boss;
+    if (b.orbTele > 0) {
+      b.orbTele -= dt;
+      if (b.orbTele <= 0) bossFireOrbs(G, S, b.orbCount || 1);
+      return;
+    }
+    b.orbT -= dt;
+    if (b.orbT <= 0) {
+      b.orbT = every * (S.diff ? S.diff.cd : 1);
+      b.orbTele = 0.6;
+      b.orbCount = count;
+      b.castT = 0.6;
+    }
+  }
 
   function bossSay(G, S, lines, after) {
     // falas curtas no meio da luta: Sombras e chefe pausam (S.talking)
@@ -2519,6 +2925,7 @@
   function bossToPhase2(G, S) {
     var b = S.boss;
     b.phase = 2; b.state = 'hover'; b.stateT = 1.6; b.summonT = 5;
+    b.orbT = 2.2; b.orbTele = 0;
     b.scaleTarget = 1.0;
     fxFlash(G, S, '#b9a7ff', 0.34);
     fxShake(G, S, 9, 0.45);
@@ -2529,7 +2936,7 @@
     burst(S, b.x, b.y - 110, 36, '#b9a7ff', 260, -60, 'streak');
     spawnGhost(S, 'chefao', b.x, b.y, b.dir || -1, b.scale || 0.92);
     sfx(G, 'rugido');
-    heal(G, S, 25, 'A chama do altar te aquece');
+    heal(G, S, 15, 'A chama do altar te aquece');
     bossSay(G, S, [
       { who: 'Mãe?', text: 'Elian… vem cá, meu amor. Larga essa lanterna pesada, vem descansar…' },
       { who: 'Elian', text: 'Minha mãe nunca me chamaria pra largar a luz. Você não é ela. Você não é ninguém!' },
@@ -2543,6 +2950,7 @@
   function bossToPhase3(G, S) {
     var b = S.boss;
     b.phase = 3; b.state = 'hover'; b.stateT = 2; b.shield = true; b.summonT = 4;
+    b.orbT = 2.6; b.orbTele = 0;
     b.scaleTarget = 1.08;
     S.lanternOn = false;
     S.lanternFlicker = 1.5; // pisca, pisca… apaga
@@ -2573,8 +2981,8 @@
     ], function () {
       objective(G, 'Lanterna apagada! Reacenda com 3 memórias — chegue perto e aperte E/✋ (0/3)');
       toast(G, 'As memórias brilham no escuro: broa, Trovão e Piu.');
-      spawnEnemy(S, 'rastejante', 820, { slow: 0.8 });
-      spawnEnemy(S, 'rastejante', 140, { slow: 0.8 });
+      spawnEnemy(S, 'rastejante', 820, { slow: 0.95 });
+      spawnEnemy(S, 'rastejante', 140, { slow: 0.95 });
     });
   }
   function bossMemoryDone(G, S, mem) {
@@ -2593,7 +3001,7 @@
     spawnFloat(S, mem.x, GROUND - 140, 'memória ' + S.memoriesLit + '/3', '#ffe9b0', 21);
     S.lanternFlicker = 0.7; // a lanterna responde, tremendo mais forte
     S.darkTarget = 0.96 - S.memoriesLit * 0.12; // o escuro recua a cada memória
-    heal(G, S, 22, 'A memória aquece a lanterna');
+    heal(G, S, 12 * effOf(G).memoryHealMult, 'A memória aquece a lanterna');
     var lines = {
       broa: [
         { who: 'Elian', text: 'A primeira fatia da broa, na janela. O vô nunca disse pra quem era… mas eu sei. É pra vó Lúcia. É pra quem a gente ama e não vê mais.' },
@@ -2619,6 +3027,12 @@
   }
   function bossRelight(G, S) {
     var b = S.boss;
+    /* DOMÍNIO: reacender a lanterna com as próprias memórias firma a mão
+       de Elian — a chance de falha dos feitiços cai pela metade p/ sempre */
+    flag(G, 'lanterna_reacendida_chefe', true);
+    var skDom = skillsOf(G);
+    if (skDom) { try { skDom.setDominio(G.state); } catch (e) { /* ok */ } }
+    saveGame(G);
     S.lanternOn = true;
     S.lanternFlicker = 0;
     S.darkTarget = 0.34;
@@ -2645,11 +3059,12 @@
       { who: 'Elian?', text: 'passarinho… passarinho… vem…' },
       { who: 'Elian', text: 'Não. Passarinho é apelido de quem me ama. Você não sabe meu nome de verdade.' },
       { who: 'O Chamador', text: 'DIZ… DIZ O NOME… EU PRECISO DO NOME…' },
+      { who: 'Elian', text: 'E a minha mão… parou de tremer. A chama que eu acendo com memória não apaga mais.' },
       { who: 'Elian', text: 'Eu sou Elian. Filho da casa da porta azul, neto de Tomás e de Lúcia. Guardião da chama. E eu NÃO respondo a você — eu respondo POR mim!' }
     ], function () {
       S.phase = 'golpe-final';
       objective(G, 'Responda com a Fagulha! J/F ou botão ⚔');
-      toast(G, 'O Chamador está atordoado. Um golpe final!');
+      toast(G, '✦ Domínio! Suas chamas agora falham metade. Um golpe final!');
     });
   }
   function bossVictory(G, S) {
@@ -2717,8 +3132,8 @@
       mult > 1 ? '#ffd98a' : '#e8e2ff', mult > 1 ? 25 : 20);
     fxHitStop(G, S, 0.04);
     sfx(G, 'golpe');
-    if (b.phase === 1 && b.hp <= BOSS_MAX_HP * 0.66) { bossToPhase2(G, S); return; }
-    if (b.phase === 2 && b.hp <= BOSS_MAX_HP * 0.33) { bossToPhase3(G, S); return; }
+    if (b.phase === 1 && b.hp <= b.maxHp * 0.66) { bossToPhase2(G, S); return; }
+    if (b.phase === 2 && b.hp <= b.maxHp * 0.33) { bossToPhase3(G, S); return; }
     if (b.hp <= 0) { b.hp = 1; if (b.phase < 3) bossToPhase3(G, S); }
   }
 
@@ -2756,7 +3171,9 @@
       fxAmbient(G, 'santuario');
       if (G.state) { G.state.chapter = 2; G.state.showHp = true; }
       flag(G, 'fagulha_aprendida', true);
-      setHp(G, PLAYER_MAX_HP);
+      flag(G, 'clarao_aprendido', true); // quem chegou aqui já aprendeu na serra
+      flag(G, 'santuario_entrou', true); // ponto de memória (skills.js)
+      setHp(G, maxHpOf(G));
       spawnPlayer(G, 240, 1);
       checkpoint(G, 'cap2-santuario');
       lightCheckpoint(G, S, 240);
@@ -2770,8 +3187,17 @@
         return;
       }
 
+      S.diff = diffOf(G);
+      var bossHp = Math.round(BOSS_MAX_HP * S.diff.hp);
       S.boss = {
-        active: true, x: 716, y: GROUND, hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP,
+        active: true, x: 716, y: GROUND, hp: bossHp, maxHp: bossHp,
+        orbDmg: Math.round(BOSS_ORB_DMG * S.diff.dmg),
+        orbSpeed: BOSS_ORB_SPEED * (0.9 + 0.1 * S.diff.speed),
+        contactDmg: Math.round(BOSS_CONTACT_DMG * S.diff.dmg),
+        dashDmg: Math.round(BOSS_DASH_DMG * S.diff.dmg),
+        dashSpeed: BOSS_DASH_SPEED * S.diff.speed,
+        summonCap: S.diff.id === 'dificil' ? 3 : 2,
+        orbT: 2.4, orbTele: 0, orbCount: 1,
         phase: 1, state: 'hover', stateT: 2, summonT: 3.2, dashDir: -1,
         shield: false, flash: 0, t: 0, voiceStage: 0,
         dir: -1, scale: 0.92, scaleTarget: 0.92, castT: 0, hitT: 0, ghostT: 0,
@@ -2782,17 +3208,20 @@
         return b && b.active && Math.abs(x - b.x) < 58 && y > b.y - 205 && y < b.y + 6;
       };
       S.onBossHit = function (dmg) { damageBoss(G, S, dmg); };
-      S.onClarao = function () {
+      S.onClarao = function (hitAny, ok) {
         var b = S.boss;
         if (!b || !b.active) return;
-        if (dist(player(G).x, centerY(G, S), b.x, b.y - 95) <= CLARAO_R + 60) {
+        var effC = effOf(G);
+        var radiusC = CLARAO_R * effC.claraoRadiusMult * (ok ? 1 : effC.claraoShortFrac);
+        if (dist(player(G).x, centerY(G, S), b.x, b.y - 95) <= radiusC + 60) {
+          if (!ok) { toast(G, 'Clarão curto… empurrou as Sombras, mas não alcançou o Chamador.'); return; }
           if (S.phase === 'golpe-final') { bossVictory(G, S); return; }
           if (b.shield) { toast(G, 'O Clarão empurra as Sombras, mas o Chamador segue intocável no escuro.'); return; }
           if (b.state === 'dash' || b.state === 'telegraph') {
             b.state = 'tired'; b.stateT = 1.6;
             toast(G, 'O Clarão interrompeu a investida!');
           }
-          damageBoss(G, S, 12);
+          damageBoss(G, S, 16 * effC.claraoDmgMult);
         }
       };
       music(G, 'chefe');
@@ -2885,12 +3314,13 @@
 
       /* --- IA do chefe por fase --- */
       if (b.phase === 1) {
-        b.x = 716 + Math.sin(b.t * 0.7) * 56;
+        b.x = 690 + Math.sin(b.t * 0.85) * 120;
         b.y = GROUND - 14 + Math.sin(b.t * 1.6) * 10;
+        bossOrbTick(G, S, dt, 2.3, S.diff && S.diff.id === 'dificil' ? 2 : 1);
         b.summonT -= dt;
         var rastejantes = S.enemies.filter(function (e) { return e.type === 'rastejante'; }).length;
-        if (b.summonT <= 0 && rastejantes < 2) {
-          b.summonT = 7;
+        if (b.summonT <= 0 && rastejantes < b.summonCap) {
+          b.summonT = 6.5 * (S.diff ? S.diff.cd : 1);
           b.castT = 0.7;
           ring(S, b.x, b.y - 140, 190, 380, '#8d7bd8', 4);
           spawnEnemy(S, 'rastejante', b.x - 90);
@@ -2913,35 +3343,37 @@
           b.y = lerp(b.y, GROUND - 14 + Math.sin(b.t * 1.8) * 10, dt * 3);
           b.x += clamp(px - b.x, -1, 1) * 34 * dt;
           b.x = clamp(b.x, 150, 810);
-          if (b.stateT <= 0) { b.state = 'telegraph'; b.stateT = 0.85; b.dashDir = px < b.x ? -1 : 1; }
+          if (b.stateT <= 0) { b.state = 'telegraph'; b.stateT = 0.72; b.dashDir = px < b.x ? -1 : 1; }
         } else if (b.state === 'telegraph') {
           b.y = lerp(b.y, GROUND, dt * 6);
           b.dashDir = px < b.x ? -1 : 1;
-          if (b.stateT <= 0) { b.state = 'dash'; b.stateT = 0.85; sfx(G, 'rugido'); fxShake(G, S, 5, 0.3); }
+          if (b.stateT <= 0) { b.state = 'dash'; b.stateT = 0.8; sfx(G, 'rugido'); fxShake(G, S, 5, 0.3); }
         } else if (b.state === 'dash') {
-          b.x += b.dashDir * 470 * dt;
+          b.x += b.dashDir * b.dashSpeed * dt;
           b.ghostT -= dt;
           if (b.ghostT <= 0) { b.ghostT = 0.05; spawnGhost(S, 'chefao', b.x, b.y, b.dashDir, b.scale); }
           if (Math.random() < 0.9) burst(S, b.x, GROUND - 20, 3, '#6f5bb5', 70, -16, 'streak');
           if (b.stateT <= 0 || b.x <= 90 || b.x >= 870) {
-            b.state = 'tired'; b.stateT = 1.7;
+            b.state = 'tired'; b.stateT = 1.9; /* janela de punição x1.6 */
             fxShake(G, S, 5, 0.3);
             burst(S, b.x + b.dashDir * 40, GROUND - 14, 16, '#8a7ab8', 130, -40, 'smoke');
           }
         } else if (b.state === 'tired') {
-          if (b.stateT <= 0) { b.state = 'hover'; b.stateT = 2.1; }
+          if (b.stateT <= 0) { b.state = 'hover'; b.stateT = 1.7; b.orbT = Math.min(b.orbT, 0.9); }
         }
+        if (b.state === 'hover') bossOrbTick(G, S, dt, 3.4, 2);
+        else if (b.orbTele > 0) bossOrbTick(G, S, dt, 3.4, 2);
         b.summonT -= dt;
         var tecelas = S.enemies.filter(function (e) { return e.type === 'tecela'; }).length;
         var rastej2 = S.enemies.filter(function (e) { return e.type === 'rastejante'; }).length;
-        if (b.summonT <= 0) {
-          b.summonT = 11;
+        if (b.summonT <= 0 && S.enemies.length < b.summonCap) {
+          b.summonT = 9.5 * (S.diff ? S.diff.cd : 1);
           b.castT = 0.7;
           ring(S, b.x, b.y - 140, 190, 380, '#8d7bd8', 4);
           if (tecelas < 1) spawnEnemy(S, 'tecela', b.x < 480 ? 800 : 160);
           else if (rastej2 < 1) spawnEnemy(S, 'rastejante', b.x < 480 ? 820 : 140);
         }
-        if (b.voiceStage < 10 && b.hp < BOSS_MAX_HP * 0.5) {
+        if (b.voiceStage < 10 && b.hp < b.maxHp * 0.5) {
           b.voiceStage = 10;
           bossSay(G, S, [
             { who: 'Elian?', text: 'eu tô cansado… eu quero ir pra casa… larga a lanterna…' },
@@ -2951,18 +3383,19 @@
       } else if (b.phase === 3) {
         b.x = lerp(b.x, 480 + Math.sin(b.t * 0.5) * 190, dt * 1.2);
         b.y = GROUND - 60 + Math.sin(b.t * 1.3) * 14;
+        bossOrbTick(G, S, dt, 3.6, 2);
         b.summonT -= dt;
-        if (b.summonT <= 0 && S.enemies.length < 2) {
-          b.summonT = 9;
+        if (b.summonT <= 0 && S.enemies.length < b.summonCap) {
+          b.summonT = 7.5 * (S.diff ? S.diff.cd : 1);
           b.castT = 0.7;
-          spawnEnemy(S, 'rastejante', px < 480 ? 840 : 120, { slow: 0.8 });
+          spawnEnemy(S, 'rastejante', px < 480 ? 840 : 120, { slow: 0.95 });
           toast(G, 'As Sombras cercam no escuro — Clarão (L/✨) empurra!');
         }
       }
 
       // contato com o chefe
       if (Math.abs(px - b.x) < 56 && feetY(G, S) > b.y - 120) {
-        damagePlayer(G, S, b.state === 'dash' ? 16 : 12, b.x);
+        damagePlayer(G, S, b.state === 'dash' ? b.dashDmg : b.contactDmg, b.x);
       }
 
       // memórias da fase 3
@@ -2982,7 +3415,7 @@
       var S = santuarioState; if (!S) return;
       ctx.save(); applyShake(ctx, S);
       bgSanctuary(ctx, S.t, S.flameScale || 0.55, S.dark, S.camX);
-      drawPlatforms(ctx, sceneSantuario.platforms, '#232a4e', '#2e4a3e', S.t, S.lanternX);
+      drawPlatforms(ctx, sceneSantuario.platforms, '#39436e', '#41634f', S.t, S.lanternX);
       // memórias brilhando no escuro
       if (S.memories) {
         S.memories.forEach(function (mem) {
@@ -3092,6 +3525,24 @@
 
   function drawBoss(ctx, S, t) {
     var b = S.boss;
+    // telegrafia do orbe de voz: linha de mira + orbe crescendo na boca
+    if (b.orbTele > 0 && b.active) {
+      var k = 1 - b.orbTele / 0.6;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(185,167,255,' + (0.14 + 0.34 * k) + ')';
+      ctx.lineWidth = 2; ctx.setLineDash([6, 9]); ctx.lineDashOffset = -t * 52;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y - 130);
+      ctx.lineTo(S.playerX, GROUND - 50);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      var og = ctx.createRadialGradient(b.x, b.y - 130, 1, b.x, b.y - 130, 12 + k * 30);
+      og.addColorStop(0, 'rgba(235,226,255,0.98)');
+      og.addColorStop(1, 'rgba(130,100,230,0)');
+      ctx.fillStyle = og;
+      ctx.beginPath(); ctx.arc(b.x, b.y - 130, 12 + k * 30, 0, 6.283); ctx.fill();
+      ctx.restore();
+    }
     // telegrafia grande da investida
     if (b.state === 'telegraph') {
       ctx.save();
@@ -3198,7 +3649,7 @@
     aura.addColorStop(1, 'rgba(70,50,140,0)');
     ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(0, -95, 150, 0, 6.283); ctx.fill();
     // manto comprido de sombra
-    ctx.fillStyle = b.flash > 0 ? '#4a3d8f' : '#120e2e';
+    ctx.fillStyle = b.flash > 0 ? '#5a4ca6' : '#2a2058';
     ctx.beginPath();
     ctx.moveTo(-52, 0);
     ctx.quadraticCurveTo(-62, -110, -30, -168 + wob);
@@ -3206,7 +3657,7 @@
     ctx.quadraticCurveTo(62, -110, 52, 0);
     for (var i = 0; i < 7; i++) ctx.lineTo(38 - i * 13, -8 - (i % 2) * 12 - Math.sin(t * 5 + i) * 3);
     ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(150,130,240,0.5)'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = 'rgba(190,170,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
     // braços longos
     ctx.strokeStyle = b.flash > 0 ? '#4a3d8f' : '#120e2e';
     ctx.lineWidth = 15; ctx.lineCap = 'round';
@@ -3249,14 +3700,17 @@
   }
   function drawBossBar(ctx, S) {
     var b = S.boss;
-    var w = 520, x = (W - w) / 2, y = 56;
+    var w = 520, x = (W - w) / 2, y = 88; // abaixo da faixa de objetivo do core (não se cobrem)
     var slide = (1 - easeOut(S.bossBarIn == null ? 1 : S.bossBarIn)) * -86;
     var shakeX = S.barShake > 0 ? Math.sin(S.t * 70) * 3.4 * (S.barShake / 0.3) : 0;
     ctx.save();
     ctx.translate(shakeX, slide);
-    ctx.fillStyle = 'rgba(10,8,26,0.78)';
+    ctx.fillStyle = 'rgba(10,8,26,0.90)';
     if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x - 12, y - 30, w + 24, 52, 10); ctx.fill(); }
     else ctx.fillRect(x - 12, y - 30, w + 24, 52);
+    ctx.strokeStyle = 'rgba(232,201,138,0.45)'; ctx.lineWidth = 1.4;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x - 12, y - 30, w + 24, 52, 10); ctx.stroke(); }
+    else ctx.strokeRect(x - 12, y - 30, w + 24, 52);
     ctx.fillStyle = '#e8e2ff';
     ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
     ctx.fillText('O  C H A M A D O R', W / 2, y - 10);
@@ -3343,7 +3797,7 @@
       S.tomasX = 612; S.martaX = 764; S.piuT = 0;
       S.creditsT = 0; S.menuTried = false; S.epilogue = false;
       if (G.state) { G.state.chapter = 2; G.state.showHp = false; }
-      setHp(G, PLAYER_MAX_HP);
+      setHp(G, maxHpOf(G));
       spawnPlayer(G, 356, -1);
       if (has(G, 'jogo_concluido')) {
         // Continuar um save já concluído: créditos rápidos e volta ao menu.

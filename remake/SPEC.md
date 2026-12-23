@@ -91,3 +91,23 @@ corredor/largo.webp como fundos) e Canvas procedural para o resto
 audio.js expõe `window.GameAudio = { start(), music(mood), sfx(name), toggleMute(), muted }`
 com WebAudio sintetizado (sem arquivos): moods menu/casa/vila/noite/chefe/final;
 sfx: passo, pulo, dialogo, item, golpe, dano, fagulha, chama, porta.
+
+## Progressão mágica + árvore de habilidades (js/skills.js)
+
+Elian começa **sem poderes** (botões ⚔/✨ de toque escondidos; J/L antes
+de aprender dão explicação diegética). Aprendizado: Fagulha instável no
+treino com Tomás (cap2-inicio, 3 acertos, 1ª tentativa sempre apaga),
+Clarão instável após o trecho I (1º sai curto), domínio ao reacender a
+lanterna no santuário (falha cai pela metade). Falha de feitiço:
+Fagulha 38%→~4% e Clarão 30%→~4% conforme a maestria (XP por conjurar/
+acertar/errar; níveis Aprendiz/Firme/Seguro/Mestre), menos nós da árvore;
+2 falhas seguidas ⇒ próxima garantida. Modos: apagou/torta/estourou
+(Fagulha), clarão curto (empurra, não machuca). Árvore (H ou 🌟, também
+pelo diário; pausa o jogo): 15 nós, 3 ramos (Fagulha/Clarão/Lanterna),
+custo total 21, pontos de memória 14 por jogada (marcos/memórias/chefão).
+Estado em `state.flags.prog` (save existente, migração segura em
+`EldoriaSkills.ensure`); flags novas: `fagulha_treino_ok`,
+`trecho_limpo_1/2/3`, `santuario_entrou`, `lanterna_reacendida_chefe`.
+API: `G.skills` / `window.EldoriaSkills` (failChance, rollCast, effects,
+canUnlock, unlock, tick, mastery) e `G.openSkills()`. Efeitos dos nós
+são lidos em story2 via `effOf(G)` e no core (velocidade).

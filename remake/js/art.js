@@ -8,9 +8,11 @@
  * Estratégia de animação: os sprites existentes (menino/avo/passaro) são
  * bons — o problema era a reprodução (frame discreto, sem peso). Cada
  * personagem tem um "ent" interno com fase contínua sincronizada à
- * velocidade real (sem patinar), bob, inclinação por aceleração, squash &
- * stretch com mola (pouso/salto), respiração, piscar, cachecol/cabelo/
- * vestido com física de mola, poeira nos passos e lanterna pendular.
+ * velocidade real (sem patinar), bob, inclinação por aceleração,
+ * respiração, piscar, cachecol/cabelo/vestido com física de mola, poeira
+ * nos passos e lanterna pendular. Pulo/pouso são POSE (quadros do atlas
+ * por vy + inclinação do tronco + flexão de joelhos no pouso): o corpo é
+ * sólido, sem squash & stretch gelatinoso — resíduo de escala ≤2%.
  * Sem sprite (Marta, Trovão, Lúcia, Sombras) é tudo procedural articulado.
  * Fundos: pintura em camadas com parallax (fundo/main/frente recortada),
  * luz animada nos pontos reais da pintura, névoa, partículas ambientes;
@@ -172,7 +174,7 @@
       e = {
         phase: Math.random() * 0.5, last: nowS(), state: '', stateT: 0,
         sq: 0, sqv: 0, lean: 0, leanV: 0, prevVx: 0, prevVy: 0,
-        groundY: null, landT: 9, atkT: 9, hurtT: 9, dir: 1,
+        groundY: null, landT: 9, landImpact: 0, atkT: 9, hurtT: 9, dir: 1,
         chain: null, particles: [], trail: [], seed: Math.random() * 100
       };
       if (init) for (var k in init) e[k] = init[k];
@@ -541,13 +543,13 @@
     var lit = opts.lit !== false;
     if (lit) {
       var flick = 1 + Math.sin(t * 11) * 0.045 + Math.sin(t * 23 + 2) * 0.03;
-      drawGlow(ctx, x, y, (opts.glowR || 150) * k * flick, 'rgba(255,196,110,0.62)', 0.62);
+      drawGlow(ctx, x, y, (opts.glowR || 205) * k * flick, 'rgba(255,196,110,0.62)', 0.55);
       if (opts.poolY != null) { // poça de luz no chão
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.20 * flick;
+        ctx.globalAlpha = 0.26 * flick;
         var gs = glowSprite('rgba(255,190,105,0.85)');
-        if (gs) ctx.drawImage(gs, x - 95 * k, opts.poolY - 15 * k, 190 * k, 30 * k);
+        if (gs) ctx.drawImage(gs, x - 125 * k, opts.poolY - 18 * k, 250 * k, 36 * k);
         ctx.restore();
       }
     }
@@ -631,7 +633,7 @@
   }
   var FILTERS = {
     limiar: 'saturate(0.20) hue-rotate(16deg) brightness(0.80) contrast(1.07)',
-    noite: 'saturate(0.52) brightness(0.50) hue-rotate(10deg) contrast(1.05)',
+    noite: 'saturate(0.62) brightness(0.68) hue-rotate(10deg) contrast(1.04)',
     entardecer: 'saturate(1.12) brightness(0.86) hue-rotate(-9deg) contrast(1.03)',
     amanhecer: 'saturate(1.05) brightness(1.04) hue-rotate(-4deg)'
   };
@@ -796,9 +798,11 @@
   }
   function nightSky(ctx, t, warm, cam) {
     var g = ctx.createLinearGradient(0, 0, 0, H);
-    if (warm) { g.addColorStop(0, '#1a2142'); g.addColorStop(0.52, '#46304f'); g.addColorStop(0.82, '#8a5638'); }
-    else { g.addColorStop(0, '#060c22'); g.addColorStop(0.55, '#13224c'); g.addColorStop(0.85, '#243c66'); }
-    g.addColorStop(1, '#0f1930');
+    /* piso de luminosidade: céu noturno legível (antes quase preto no
+       topo) — o contraste vem do Elian/lanterna quentes sobre o azul */
+    if (warm) { g.addColorStop(0, '#232c52'); g.addColorStop(0.52, '#553a5c'); g.addColorStop(0.82, '#9c6540'); }
+    else { g.addColorStop(0, '#0d1738'); g.addColorStop(0.55, '#1d3060'); g.addColorStop(0.85, '#2f4a7a'); }
+    g.addColorStop(1, '#18264a');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     // aurora sutil ondulando (só na serra fria)
     if (!warm) {
@@ -858,9 +862,9 @@
     opts = opts || {};
     var cam = camPx(opts);
     nightSky(ctx, t, false, cam);
-    var r1 = ridgeLayer(3.1, 148, '#1d2f56');
-    var r2 = ridgeLayer(7.7, 108, '#152441');
-    var r3 = ridgeLayer(12.9, 62, '#0e1a33');
+    var r1 = ridgeLayer(3.1, 148, '#2a4070');
+    var r2 = ridgeLayer(7.7, 108, '#21345e');
+    var r3 = ridgeLayer(12.9, 62, '#182a4e');
     if (r1) ctx.drawImage(r1, -240 - (cam * 0.12 % 240), 128);
     fogBand(ctx, t, 352, 0.16, 7, 1);
     if (r2) ctx.drawImage(r2, -240 - (cam * 0.3 % 240), 196);
@@ -871,31 +875,32 @@
       var far = p < 10;
       var px = ((rnd(p * 3.7) * (W + 180) - cam * (far ? 0.5 : 0.8)) % (W + 180) + W + 180) % (W + 180) - 90;
       pine(ctx, px, (far ? 452 : 478) + rnd(p * 9) * 20,
-        (far ? 0.65 : 1.05) + rnd(p * 5) * 0.8, far ? '#0d1a33' : '#081226',
+        (far ? 0.65 : 1.05) + rnd(p * 5) * 0.8, far ? '#16294c' : '#10203e',
         Math.sin(t * 0.9 + p * 1.7) * 0.012);
     }
-    groundPath(ctx, t, cam, ['#2e3754', '#242d47', '#111a2e', 'rgba(195,215,250,0.22)']);
+    groundPath(ctx, t, cam, ['#3d4a6e', '#313d5e', '#1c2947', 'rgba(205,225,255,0.34)']);
     fogBand(ctx, t, 486, 0.13, 16, 8);
     drawParticles(ctx, t, 'vaga-lumes', 20);
-    // silhuetas bem perto da câmera nas bordas (profundidade imediata)
-    pine(ctx, -26 - cam * 0.06, H + 26, 3.1, 'rgba(4,8,18,0.92)', Math.sin(t * 0.8) * 0.008);
-    pine(ctx, W + 30 - cam * 0.06, H + 30, 3.6, 'rgba(4,8,18,0.92)', Math.sin(t * 0.8 + 2) * 0.008);
-    vignette(ctx, 0.44);
+    // silhuetas bem perto da câmera nas bordas (profundidade imediata,
+    // mas translúcidas p/ não engolir quem luta encostado na borda)
+    pine(ctx, -26 - cam * 0.06, H + 26, 3.1, 'rgba(8,14,30,0.72)', Math.sin(t * 0.8) * 0.008);
+    pine(ctx, W + 30 - cam * 0.06, H + 30, 3.6, 'rgba(8,14,30,0.72)', Math.sin(t * 0.8 + 2) * 0.008);
+    vignette(ctx, 0.26);
   }
   function drawSantuario(ctx, t, opts) {
     opts = opts || {};
     var cam = camPx(opts);
     nightSky(ctx, t, true, cam);
-    var r1 = ridgeLayer(5.2, 126, '#26224e');
-    var r2 = ridgeLayer(9.4, 76, '#1a183c');
+    var r1 = ridgeLayer(5.2, 126, '#342e66');
+    var r2 = ridgeLayer(9.4, 76, '#282452');
     if (r1) ctx.drawImage(r1, -240 - (cam * 0.1 % 240), 168);
     fogBand(ctx, t, 398, 0.15, 6, 12);
     if (r2) ctx.drawImage(r2, -240 - (cam * 0.25 % 240), 232);
     // platô de pedra com reflexo quente
     var gg = ctx.createLinearGradient(0, GROUND - 30, 0, H);
-    gg.addColorStop(0, '#413e5c'); gg.addColorStop(1, '#1c1a32');
+    gg.addColorStop(0, '#524e74'); gg.addColorStop(1, '#2a2748');
     ctx.fillStyle = gg; ctx.fillRect(0, GROUND - 6, W, H - GROUND + 6);
-    ctx.fillStyle = 'rgba(255,208,145,0.28)'; ctx.fillRect(0, GROUND - 8, W, 2.5);
+    ctx.fillStyle = 'rgba(255,208,145,0.40)'; ctx.fillRect(0, GROUND - 8, W, 2.5);
     for (var i = 0; i < 13; i++) {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(i * 80 + 18 - (cam * 0.6 % 80), GROUND - 4, 2, H - GROUND);
@@ -1022,7 +1027,7 @@
     });
     drawParticles(ctx, t, 'fagulhas', 36, { baseY: GROUND + 6 });
     fogBand(ctx, t, 500, 0.10, 13, 20);
-    vignette(ctx, 0.42);
+    vignette(ctx, 0.24);
   }
 
   /* ================= drawRoom =================
@@ -1158,9 +1163,15 @@
         ctx.fill();
       }
     } else if (kind === 'serra' || kind === 'caminho') {
-      pine(ctx, -40 - cam * 0.1, H + 40, 4.1, 'rgba(3,6,15,0.95)', Math.sin(t * 0.8) * 0.007);
-      pine(ctx, W + 46 - cam * 0.1, H + 44, 4.6, 'rgba(3,6,15,0.95)', Math.sin(t * 0.8 + 2) * 0.007);
+      /* translúcidos e mais p/ fora: desenhados DEPOIS dos personagens,
+         não podem engolir o Elian lutando encostado na borda */
+      pine(ctx, -58 - cam * 0.1, H + 40, 3.7, 'rgba(6,12,28,0.60)', Math.sin(t * 0.8) * 0.007);
+      pine(ctx, W + 64 - cam * 0.1, H + 44, 4.1, 'rgba(6,12,28,0.60)', Math.sin(t * 0.8 + 2) * 0.007);
       fogBand(ctx, t, 512, 0.12, 19, 44);
+    } else if (kind === 'santuario' || kind === 'santuário') {
+      /* antes caía na moldura de porta da casa (faixas pretas de 190px
+         nas bordas da arena do chefão); agora só névoa baixa */
+      fogBand(ctx, t, 512, 0.10, 23, 52);
     } else { // casa: moldura de porta/viga escura nas bordas
       var edge = makeLayer('fgedge', 190, H, function (g) {
         var gr = g.createLinearGradient(0, 0, 190, 0);
@@ -1467,23 +1478,44 @@
     var ph = phase * TAU;
     var bob = moving ? -Math.abs(Math.sin(ph)) * (run ? 6.5 : 4) * u
       : air ? 0 : Math.sin(t * 2.2) * 1.1 * u;
-    var lean = (moving ? (run ? 0.20 : 0.09) : air ? 0.10 : 0.015)
+    // Pose do ar por vy (corpo sólido, sem deformar): subida = joelhos
+    // recolhidos e braços p/ cima; ápice = braços abertos; queda = pernas
+    // estendidas alcançando o chão e braços abertos p/ equilibrar.
+    // vyN: -1 subindo rápido … +1 caindo rápido.
+    var vyN = clamp((opts.vy || 0) / 640, -1, 1);
+    var tuck = air ? clamp(-vyN, 0, 1) : 0;      // recolhimento na subida
+    var reach = air ? clamp(vyN, 0, 1) : 0;      // extensão na queda
+    // Flexão do pouso (0..1, vem do drawBoy): quadril desce, joelhos
+    // dobram e afastam, tronco inclina — pés plantados, nada achata.
+    var crouch = state === 'land' ? 1 : clamp(opts.landCrouch || 0, 0, 1);
+    var lean = (moving ? (run ? 0.20 : 0.09) : air ? lerp(0.03, 0.16, tuck) : 0.015)
+      + crouch * 0.16
       + (state === 'attack' || state === 'cast' ? Math.sin(clamp(e.atkT / 0.42, 0, 1) * Math.PI) * 0.22 - 0.05 : 0)
       + (state === 'hurt' ? -0.24 * Math.exp(-e.hurtT * 6) : 0);
     ctx.save();
     ctx.translate(x, y + bob);
     ctx.scale(dir, 1);
     ctx.rotate(lean * 0.55);
-    var hipY = -52 * u, shoY = -82 * u;
+    var hipY = (-52 + crouch * 7) * u, shoY = (-82 + crouch * 8) * u;
     var swing = moving ? Math.sin(ph) * (run ? 0.95 : 0.62) : 0;
     // pernas (coxa+perna+botinha), joelho dobra na fase de balanço
     for (var side = 0; side < 2; side++) {
       var sgn = side === 0 ? -1 : 1; // perna de trás primeiro
       var a = swing * sgn;
-      if (air) a = side === 0 ? -0.55 : 0.42;
-      if (state === 'land') a = side === 0 ? -0.3 : 0.34;
-      var kneeBend = moving ? Math.max(0, -Math.cos(ph) * sgn) * (run ? 1.15 : 0.75)
-        : air ? (side === 0 ? 0.9 : 0.35) : state === 'land' ? 0.55 : 0.06;
+      var kneeBend = moving ? Math.max(0, -Math.cos(ph) * sgn) * (run ? 1.15 : 0.75) : 0.06;
+      if (air) {
+        if (side === 1) { // perna da frente: recolhe subindo, alcança caindo
+          a = lerp(0.30, 0.78, tuck) - reach * 0.12;
+          kneeBend = lerp(0.55, 1.50, tuck) - reach * 0.30;
+        } else {          // perna de trás: dobra subindo, estende p/ trás caindo
+          a = lerp(-0.34, -0.58, tuck) + reach * 0.06;
+          kneeBend = lerp(0.70, 1.25, tuck) - reach * 0.35;
+        }
+      }
+      if (crouch > 0) { // pouso: base larga, joelhos flexionados
+        a = sgn * (0.30 + crouch * 0.34);
+        kneeBend = 0.55 + crouch * 0.62;
+      }
       var hip = [sgn * 4.5 * u, hipY];
       var knee = joint(hip[0], hip[1], 27 * u, a);
       var foot = joint(knee[0], knee[1], 26 * u, a - kneeBend);
@@ -1493,7 +1525,7 @@
       rr(ctx, foot[0] - 4 * u, foot[1] - 4.5 * u, 13 * u, 6.5 * u, 3 * u); ctx.fill();
     }
     // tronco: camisa + colete aberto balançando
-    var breathe = 1 + Math.sin(t * 2.2) * 0.012;
+    var breathe = 1 + Math.sin(t * 2.2) * 0.008; // só o tronco, sutil
     ctx.save();
     ctx.translate(0, hipY); ctx.scale(1, breathe); ctx.translate(0, -hipY);
     ctx.fillStyle = '#e3d3b4';
@@ -1526,7 +1558,11 @@
       var asgn = arm === 0 ? -1 : 1;
       var aa = moving ? -swing * asgn * 0.85 : Math.sin(t * 2.2 + arm) * 0.05;
       var elbow = 0.35 + (moving ? Math.abs(Math.sin(ph)) * 0.3 : 0);
-      if (air) { aa = arm === 0 ? -0.9 : 0.75; elbow = 0.5; }
+      if (air) { // braços acompanham: p/ cima na subida, abertos na queda
+        aa = arm === 0 ? lerp(-1.05, -2.15, tuck) : lerp(1.05, 2.30, tuck);
+        elbow = lerp(0.28, 0.55, tuck);
+      }
+      if (crouch > 0) { aa = arm === 0 ? -0.55 : 0.72; elbow = 0.45; }
       if ((state === 'attack' || state === 'cast') && arm === 1) {
         var au = clamp(e.atkT / 0.42, 0, 1);
         aa = au < 0.3 ? lerp(0.2, -1.15, easeOut(au / 0.3))       // antecipação
@@ -1594,6 +1630,17 @@
     ellipse(ctx, hx + 11 * u, hy + 5 * u, 3.6 * u, 2.4 * u); ctx.fill();
     ctx.restore();
   }
+  /* Silhueta quente de um quadro do atlas (rim light): pré-renderizada
+     1x por quadro. Desenhada um fio maior atrás do sprite, só a borda
+     aparece — contorno luminoso que descola o Elian do fundo escuro. */
+  function boyRimSprite(atlas, f, row) {
+    return makeLayer('boyrim:' + f + ':' + row, 229, 229, function (g) {
+      g.drawImage(atlas, f * 229, row * 229, 229, 229, 0, 0, 229, 229);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = '#ffcf96';
+      g.fillRect(0, 0, 229, 229);
+    });
+  }
   function drawBoy(ctx, x, y, dir, frame, opts) {
     opts = opts || {};
     dir = dir < 0 ? -1 : 1;
@@ -1612,16 +1659,21 @@
       else state = 'idle';
     }
     if (opts.hurt) state = 'hurt';
-    // pouso detectado pela transição (mesmo se o chamador não avisar)
-    var wasAir = e.prevState === 'jump' || e.prevState === 'fall';
+    // pouso detectado pela transição (mesmo se o chamador não avisar):
+    // guarda o impacto p/ dosar a POSE de flexão (duração/profundidade),
+    // sem nenhum chute de escala.
+    // wasAir é o estado ATUAL antes da troca (e.state), não e.prevState:
+    // pelo core o ar é sempre 'jump' (fall vira jump), então prevState era
+    // o estado de chão anterior ao pulo e o pouso nunca era detectado.
+    var wasAir = e.state === 'jump' || e.state === 'fall';
     var changed = setState(e, state);
     if (changed && wasAir && onGround && state !== 'jump' && state !== 'fall') {
       e.landT = 0;
-      e.sqv -= clamp(Math.abs(e.prevVy) / 900, 0.25, 1.15); // squash do impacto
+      e.landImpact = clamp(Math.abs(e.prevVy) / 900, 0.2, 1);
       if (opts.dust !== false) footDust(e, x, y, dir, 1);
       e._justLanded = true;
     } else e._justLanded = false;
-    if (changed && state === 'jump') e.sqv += 0.85; // stretch da impulsão
+    if (changed && state === 'land' && !wasAir) e.landImpact = 0.5;
     e.atkT += dt; e.hurtT += dt; e.landT += dt;
     trackGround(e, y, onGround);
     // fase contínua sincronizada à velocidade (pés não patinam)
@@ -1633,24 +1685,44 @@
     var footstep = moving && onGround && e._stepIndex !== stepIndex;
     if (footstep && opts.dust !== false) footDust(e, x - dir * hgt * 0.08, y, dir, state === 'run' ? 0.9 : 0.45);
     e._stepIndex = stepIndex;
-    // molas: squash (pouso/salto/respiração) e inclinação por aceleração
-    var sqTarget = (opts.squash || 0)
-      + (!onGround ? clamp(-vy / 3400, -0.055, 0.085) : 0)
-      + (state === 'idle' ? Math.sin(t * 2.2) * 0.008 : 0)
-      + (e.landT < 0.3 ? -0.10 * Math.exp(-e.landT * 9) * Math.cos(e.landT * 22) : 0);
-    spring(e, 'sq', 'sqv', sqTarget, 190, 13, dt);
+    // Corpo SÓLIDO: nada de mola de squash aqui. Antes esta mola
+    // (K190/C13) perseguia opts.squash com o sinal invertido em relação
+    // ao core e oscilava ~0,6s — pouso esticava +17% em Y e estreitava
+    // −10% em X, pulo achatava −9%: o "slime" que o Jean viu. Agora o
+    // resíduo é direto, sem mola e com teto: ≤2% em Y, ≤0,7% em X.
+    // opts.squash >0 = flexão de pouso, <0 = impulsão (convenção do core).
+    var sqIn = clamp(opts.squash || 0, -0.016, 0.02);
+    var breathe = (state === 'idle' || state === 'talk')
+      ? Math.sin(t * 2.2) * 0.004 : 0;
+    var scaleY = 1 - sqIn + breathe;
+    var scaleX = 1 + sqIn * 0.35;
+    e.sq = scaleY - 1; e.sqv = 0; // compat: sem velocidade de deformação
     var accel = dt > 0 ? (vx - e.prevVx) / Math.max(dt, 0.001) : 0;
-    var leanTarget = clamp(accel * dir / 26000, -0.10, 0.13)
-      + (moving ? (state === 'run' ? 0.085 : 0.035) : 0)
-      + (!onGround ? clamp(vx * dir / 5200, -0.05, 0.09) : 0);
+    var leanTarget = clamp(accel * dir / 26000, -0.06, 0.08)
+      + (moving ? (state === 'run' ? 0.06 : 0.025) : 0)
+      + (!onGround ? clamp(vx * dir / 5200, -0.04, 0.06) : 0);
     spring(e, 'lean', 'leanV', leanTarget, 90, 11, dt);
     e.prevVx = vx; e.prevVy = vy; e.dir = dir;
 
     drawParticleList(ctx, e.particles, dt, t); // poeira atrás
     groundShadow(ctx, e, x, y, hgt, opts);
 
-    var bob = moving ? -Math.abs(Math.sin(e.phase * TAU)) * hgt * (state === 'run' ? 0.052 : 0.036)
-      : state === 'idle' || state === 'talk' ? Math.sin(t * 2.2) * hgt * 0.009 : 0;
+    // Pose de pouso: flexão de joelhos em dois quadros (agacha fundo →
+    // meia-flexão → em pé), duração pelo impacto, tronco inclinando p/
+    // frente e assentando ≤4px. Correndo, a recuperação é mais curta
+    // p/ não deslizar. É translação+rotação+quadro — volume intacto.
+    var landDur = (0.15 + 0.15 * e.landImpact) * (moving && Math.abs(vx) > 200 ? 0.55 : 1);
+    var landU = clamp(e.landT / landDur, 0, 1);
+    var landPose = onGround && e.landT < landDur &&
+      state !== 'attack' && state !== 'cast' && state !== 'hurt' && state !== 'interact';
+    var landCrouch = landPose ? 1 - smooth(landU) : 0;
+    var landDip = landCrouch * (1.5 + 2.5 * e.landImpact) * (hgt / 118);
+    var landTilt = landCrouch * 0.055;
+    // Inclinação do tronco no ar: p/ frente subindo, freando na queda.
+    var airTilt = !onGround ? clamp(-vy, -520, 640) / 640 * 0.045 : 0;
+    var hurtTilt = state === 'hurt' ? -0.09 * Math.exp(-e.hurtT * 6) : 0;
+    var bob = (moving ? -Math.abs(Math.sin(e.phase * TAU)) * hgt * (state === 'run' ? 0.046 : 0.032)
+      : state === 'idle' || state === 'talk' ? Math.sin(t * 2.2) * hgt * 0.009 : 0) + landDip;
     var hurtShake = state === 'hurt' ? Math.sin(t * 70) * 2.4 * Math.exp(-e.hurtT * 7) : 0;
     var atkLean = 0;
     if (state === 'attack' || state === 'cast') {
@@ -1662,18 +1734,34 @@
     if (opts.scarf !== false) { // cauda atrás do corpo
       drawScarf(ctx, e, x + hurtShake, y + bob, dir, hgt, t, vx, dt, !!opts.procedural);
     }
+    /* halo próprio suave atrás do corpo: mesmo com a lanterna apagada
+       (opts.lit === false) sobra um brilho de memória — o boneco nunca
+       some no breu. Fantasmas (alpha baixo) ganham halo proporcional. */
+    if (opts.rim !== false) {
+      var haloA = (opts.lit === false ? 0.12 : 0.18) *
+        (opts.alpha == null ? 1 : clamp(opts.alpha, 0, 1));
+      drawGlow(ctx, x + hurtShake, y + bob - hgt * 0.52, hgt * 0.74,
+        'rgba(255,205,130,0.85)', haloA);
+    }
     ctx.save();
     if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
     var atlas = img(PATHS.boy);
     if (ready(atlas) && !opts.procedural) {
       var row, f;
-      if (state === 'walk') { row = 1; f = Math.floor(e.phase * 6) % 6; }
+      if (landPose) { // flexão: agachamento fundo → meia-flexão
+        row = 3; f = landU < 0.45 ? 5 : 4;
+      }
+      else if (state === 'walk') { row = 1; f = Math.floor(e.phase * 6) % 6; }
       else if (state === 'run') { row = 2; f = Math.floor(e.phase * 6) % 6; }
       else if (state === 'jump' || state === 'fall') {
+        // Pose por vy (linha 3 do atlas): 1 subida (joelho recolhido,
+        // braços p/ cima) → 2 ápice (braços abertos, pernas dobradas)
+        // → 3 queda (pernas estendendo) → 4 queda rápida (alcançando
+        // o chão, pronto p/ flexionar no pouso).
         row = 3;
-        f = vy < -300 ? 1 : vy < -70 ? 2 : vy < 130 ? 2 : vy < 460 ? 3 : 4;
+        f = vy < -240 ? 1 : vy < 180 ? 2 : vy < 520 ? 3 : 4;
         if (opts.frameLock && frame != null) f = clamp(Math.floor(frame), 0, 5);
-      } else if (state === 'land' || e.landT < 0.16) { row = 3; f = 5; }
+      } else if (state === 'land') { row = 3; f = 5; }
       else if (state === 'attack' || state === 'cast') {
         var au2 = clamp(e.atkT / 0.42, 0, 1);
         row = au2 < 0.3 ? 3 : 2; f = au2 < 0.3 ? 0 : au2 < 0.6 ? 2 : 4;
@@ -1686,18 +1774,37 @@
         else f = [0, 1, 2, 1][Math.floor(t * 0.85 + e.seed) % 4];
         if (opts.talking) f = Math.floor(t * 5) % 2 ? 1 : 0;
       }
-      if (opts.frameLock && frame != null && (state === 'walk' || state === 'run' || state === 'idle')) {
+      if (!landPose && opts.frameLock && frame != null && (state === 'walk' || state === 'run' || state === 'idle')) {
         f = Math.abs(Math.floor(frame)) % 6;
       }
       ctx.translate(x + hurtShake, y + bob);
-      ctx.rotate(dir * (e.lean + atkLean));
-      ctx.scale(dir * (1 - e.sq * 0.72), 1 + e.sq);
+      ctx.rotate(dir * (e.lean + atkLean + airTilt + landTilt + hurtTilt));
+      ctx.scale(dir * scaleX, scaleY); // resíduo ≤2% — ver scaleY acima
       if (state === 'hurt' || opts.hurt) {
         try { ctx.filter = 'brightness(2.0) sepia(1) hue-rotate(-48deg) saturate(4)'; } catch (err) {}
+      } else if (opts.rim !== false) {
+        /* rim light: silhueta quente um fio maior, deslocada p/ o lado
+           da lanterna (frente) — só a borda luminosa aparece */
+        var rim = boyRimSprite(atlas, f, row);
+        if (rim) {
+          ctx.save();
+          ctx.globalAlpha *= opts.lit === false ? 0.38 : 0.48;
+          ctx.drawImage(rim, -hgt * 0.52 + 1.6, -hgt * 1.02, hgt * 1.04, hgt * 1.04);
+          ctx.restore();
+        }
       }
       ctx.drawImage(atlas, f * 229, row * 229, 229, 229, -hgt / 2, -hgt, hgt, hgt);
       try { ctx.filter = 'none'; } catch (err) {}
+      if (state !== 'hurt' && !opts.hurt && opts.rim !== false) {
+        /* lift aditivo leve: levanta o sprite sem lavar as cores */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha *= 0.12;
+        ctx.drawImage(atlas, f * 229, row * 229, 229, 229, -hgt / 2, -hgt, hgt, hgt);
+        ctx.restore();
+      }
     } else {
+      opts.landCrouch = landCrouch; // flexão articulada no reserva procedural
       boyProcedural(ctx, x + hurtShake, y, dir, hgt, t, state, e.phase, e, opts);
     }
     ctx.restore();
@@ -1733,7 +1840,7 @@
       var ly = y - hgt * 0.395 + bob * 0.7 + Math.abs(Math.sin(e.phase * TAU)) * (moving ? 2.2 : 0);
       drawLantern(ctx, lx, ly, hgt / 118, t, {
         lit: opts.lit !== false, swing: e.lampSwing || 0,
-        glowR: opts.lanternGlow || 158, poolY: (e.groundY != null ? e.groundY : y) + 5
+        glowR: opts.lanternGlow || 215, poolY: (e.groundY != null ? e.groundY : y) + 5
       });
     }
     return { state: state, phase: e.phase, footstep: !!footstep, landed: !!e._justLanded };
@@ -2003,7 +2110,7 @@
     var footstep = moving && e._stepIndex !== stepIndex;
     e._stepIndex = stepIndex;
     var ph = e.phase * TAU;
-    var breathe = frozen ? 0 : Math.sin(tt * 1.9) * 0.011;
+    var breathe = frozen ? 0 : Math.sin(tt * 1.9) * 0.006; // respiração sutil, corpo sólido
     var bob = moving ? -Math.abs(Math.sin(ph)) * 3.6 * u
       : frozen ? 0 : Math.sin(tt * 1.9) * 1.15 * u;
     var sway = moving ? Math.sin(ph) * 0.05 : frozen ? 0.012 : Math.sin(tt * 1.9) * 0.014;
@@ -3084,9 +3191,9 @@
   function glowEyes(ctx, x, y, gap, r, color, t, seed, intensity, angry) {
     var blink = blinkAmount(t * 0.62, seed);
     var open = 1 - blink * 0.94;
-    var rr2 = r * (0.85 + (intensity || 0) * 0.55);
-    drawGlow(ctx, x - gap, y, rr2 * 4.6, color, 0.55 + (intensity || 0) * 0.45);
-    drawGlow(ctx, x + gap, y, rr2 * 4.6, color, 0.55 + (intensity || 0) * 0.45);
+    var rr2 = r * (0.95 + (intensity || 0) * 0.55);
+    drawGlow(ctx, x - gap, y, rr2 * 5.4, color, 0.58 + (intensity || 0) * 0.35);
+    drawGlow(ctx, x + gap, y, rr2 * 5.4, color, 0.58 + (intensity || 0) * 0.35);
     ctx.save();
     ctx.fillStyle = '#fff6e0';
     ellipse(ctx, x - gap, y, rr2 * 0.62, rr2 * 0.95 * open, angry ? 0.38 : 0.12); ctx.fill();
@@ -3141,8 +3248,10 @@
       : Math.sin(t * 2.05 + e.seed) * (kind === 'chefao' ? 5 : 4.5)
         + (stun ? Math.sin(t * 3.1) * 3 : 0);
     var tremble = telegraph ? Math.sin(t * 46 + e.seed) * 2.6 : 0;
-    var compress = telegraph ? 0.55 + Math.sin(t * 13) * 0.14 : dash ? -0.18 : 0;
-    var stretchX = dash ? 1.26 : 1 - compress * 0.05;
+    // Sombras são criaturas de fumaça, mas sem virar gelatina: telegraph
+    // agacha por pose do manto e a investida estica só 12% (era 26%).
+    var compress = telegraph ? 0.38 + Math.sin(t * 13) * 0.10 : dash ? -0.12 : 0;
+    var stretchX = dash ? 1.12 : 1 - compress * 0.04;
     var sink = dissolve * 26;
     var alpha = (opts.alpha == null ? 1 : opts.alpha) * (1 - dissolve * 0.92);
 
@@ -3182,10 +3291,12 @@
     if (stun) ctx.rotate(Math.sin(t * 2.7 + e.seed) * 0.055);
     if (dash) ctx.rotate(0.10);
 
-    var bodyCol = flash ? '#e9e4ff' : '#16102f';
-    var rimCol = flash ? 'rgba(255,255,255,0.9)'
-      : telegraph ? 'rgba(255,120,95,0.75)' : 'rgba(148,128,238,0.55)';
-    var eyeIntensity = telegraph ? 1 : dash ? 0.8 : stun ? -0.25 : Math.sin(t * 1.7 + e.seed) * 0.18;
+    /* corpo violeta legível contra o fundo azul (antes #16102f sumia) +
+       rim forte: a silhueta se lê mesmo fora do foco da lanterna */
+    var bodyCol = flash ? '#e9e4ff' : '#241a4a';
+    var rimCol = flash ? 'rgba(255,255,255,0.95)'
+      : telegraph ? 'rgba(255,130,100,0.92)' : 'rgba(178,158,255,0.85)';
+    var eyeIntensity = telegraph ? 1 : dash ? 0.85 : stun ? -0.1 : 0.35 + Math.sin(t * 1.7 + e.seed) * 0.18;
 
     if (kind === 'rastejante') {
       // perninhas arrastando + garras dianteiras
@@ -3202,11 +3313,11 @@
       shadowSmoke(ctx, e, bw, bh, t, dt, 0.25);
       cloakPath(ctx, bw, bh + 16, t, e.seed, { compress: compress, tendrils: 8 });
       var g1 = ctx.createRadialGradient(14, -bh * 0.62, 8, 0, -bh * 0.45, bw * 0.72);
-      g1.addColorStop(0, flash ? '#f2efff' : '#342a63');
+      g1.addColorStop(0, flash ? '#f2efff' : '#4a3d8c');
       g1.addColorStop(0.55, bodyCol);
-      g1.addColorStop(1, 'rgba(10,8,26,0.72)');
+      g1.addColorStop(1, 'rgba(22,16,52,0.78)');
       ctx.fillStyle = g1; ctx.fill();
-      ctx.strokeStyle = rimCol; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = rimCol; ctx.lineWidth = 2.6; ctx.stroke();
       // espinhos nas costas
       ctx.fillStyle = flash ? '#ddd6ff' : '#1f1845';
       for (var sp = 0; sp < 5; sp++) {
@@ -3250,11 +3361,11 @@
       ctx.rotate(-0.07 - compress * 0.10);
       cloakPath(ctx, bw, bh, t, e.seed, { compress: compress, sway: dash ? -13 : 0, tendrils: 7 });
       var g2 = ctx.createRadialGradient(22, -bh * 0.68, 10, 0, -bh * 0.5, bw * 0.74);
-      g2.addColorStop(0, flash ? '#f2efff' : '#382d6b');
+      g2.addColorStop(0, flash ? '#f2efff' : '#504294');
       g2.addColorStop(0.55, bodyCol);
-      g2.addColorStop(1, 'rgba(10,8,26,0.72)');
+      g2.addColorStop(1, 'rgba(22,16,52,0.78)');
       ctx.fillStyle = g2; ctx.fill();
-      ctx.strokeStyle = rimCol; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.strokeStyle = rimCol; ctx.lineWidth = 2.8; ctx.stroke();
       ctx.restore();
       // chifre de investida (acende no telegraph) + chifre menor
       var hornGlow = telegraph ? 0.75 + Math.sin(t * 17) * 0.25 : 0.25;
@@ -3307,11 +3418,11 @@
       shadowSmoke(ctx, e, bw, bh, t, dt, 0.3);
       cloakPath(ctx, bw, bh, t, e.seed, { compress: compress, tendrils: 9 });
       var g3 = ctx.createRadialGradient(8, -bh * 0.78, 8, 0, -bh * 0.52, bw * 0.95);
-      g3.addColorStop(0, flash ? '#f2efff' : '#3a2f70');
+      g3.addColorStop(0, flash ? '#f2efff' : '#53459c');
       g3.addColorStop(0.55, bodyCol);
-      g3.addColorStop(1, 'rgba(10,8,26,0.70)');
+      g3.addColorStop(1, 'rgba(22,16,52,0.76)');
       ctx.fillStyle = g3; ctx.fill();
-      ctx.strokeStyle = rimCol; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = rimCol; ctx.lineWidth = 2.6; ctx.stroke();
       // três pares de braços finos tecendo (gestos defasados)
       for (var arm = 0; arm < 3; arm++) {
         var ay = -138 + arm * 30;
@@ -3374,11 +3485,11 @@
       ctx.scale(pulse, pulse);
       cloakPath(ctx, bw, bh, t, e.seed, { compress: compress, sway: Math.sin(t * 0.9) * 4, tendrils: 11 });
       var g4 = ctx.createRadialGradient(0, -bh * 0.80, 14, 0, -bh * 0.52, bw * 0.86);
-      g4.addColorStop(0, flash ? '#f4f1ff' : '#3d3178');
+      g4.addColorStop(0, flash ? '#f4f1ff' : '#584aa6');
       g4.addColorStop(0.45, bodyCol);
-      g4.addColorStop(1, 'rgba(8,6,24,0.74)');
+      g4.addColorStop(1, 'rgba(20,14,50,0.80)');
       ctx.fillStyle = g4; ctx.fill();
-      ctx.strokeStyle = rimCol; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.strokeStyle = rimCol; ctx.lineWidth = 3.4; ctx.stroke();
       // dobras internas do manto (linhas de tecido fluindo)
       ctx.strokeStyle = 'rgba(120,102,210,0.30)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
       for (var fold = -2; fold <= 2; fold++) {

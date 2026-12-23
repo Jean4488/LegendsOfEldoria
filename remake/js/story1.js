@@ -139,9 +139,12 @@
     fxCall(G, 'cameraZoom', [1 + (amt || 0.04), 0.6, x, y]);
   }
   function squashKick(G, v) {
+    // Esforço/impulso em pose, não deformação: chute pequeno e com teto
+    // (antes 1,7–2,3 na mola subamortecida = corpo de gelatina).
     try {
-      if (G && G.player && typeof G.player.squashVel === 'number') G.player.squashVel += v;
-      else if (G && G.player) G.player.squash = clamp(v * 0.07, -0.2, 0.2);
+      if (G && G.player && typeof G.player.squashVel === 'number')
+        G.player.squashVel += clamp(v, -0.6, 0.6) * 0.35;
+      else if (G && G.player) G.player.squash = clamp(v * 0.01, -0.03, 0.03);
     } catch (e) {}
   }
   function triggerHop(scene, kind, amt) {
@@ -1042,7 +1045,7 @@
       if (window.Art) {
         var o = {
           t: t, state: state, dir: dir, lantern: !!lantern, lit: true,
-          basket: kind === 'marta', squash: state === 'surprise' ? 0.08 : 0,
+          basket: kind === 'marta', squash: state === 'surprise' ? 0.02 : 0,
           wave: state === 'wave', frozen: state === 'frozen'
         };
         if (kind === 'tomas' && window.Art.drawGrandpa) { window.Art.drawGrandpa(ctx, x, yy, dir, frame, o); drew = true; }
@@ -1059,7 +1062,7 @@
     }
   }
   function drawShadowFigure(ctx, x, y, t, alpha) {
-    var breathe = 1 + Math.sin(t * 1.6) * 0.025;
+    var breathe = 1 + Math.sin(t * 1.6) * 0.008; // presença da Sombra, sem pulsar gelatinoso
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.translate(x, y); ctx.scale(breathe, breathe); ctx.translate(-x, -y);
@@ -2481,7 +2484,10 @@
     if (has(G, 'c1_voz') && !has(G, 'c1_guardiao')) { revelation(G, sc); return; }
     if (has(G, 'c1_guardiao')) {
       burst(686, GROUND - 92, { n: 12, colors: ['#ffd98a', '#fff3c8'], shape: 'spark', speed: 55, up: 44, gravity: -14, life: 1, size: 2.3 });
-      say(G, sc, [L('Vô Tomás', 'Guarda a lanterna perto do peito, passarinho. Ao entardecer a gente sobe. Juntos.')]);
+      say(G, sc, [
+        L('Vô Tomás', 'Guarda a lanterna perto do peito, passarinho. Ao entardecer a gente sobe. Juntos.'),
+        L('Vô Tomás', 'E não estranha se a tua própria luz ainda não existir: guardião nenhum nasce com poder pronto. A gente treina no entardecer — errando primeiro, que nem todo mundo.')
+      ]);
       return;
     }
     if (has(G, 'c1_broa_entregue')) {
@@ -2514,6 +2520,7 @@
       L('Vô Tomás', 'Não foi sonho, passarinho. Foi o Limiar te mostrando o que os meus olhos velhos não queriam ver: uma das Sete Chamas está esfriando. E o que mora do outro lado do Véu aprendeu a chamar pelo seu apelido.'),
       'Da caixa, Tomás tirou uma lanterna de ferro escuro. Dentro dela, uma chama pequena e teimosa ardia sem pavio, sem óleo, sem pressa.',
       L('Vô Tomás', 'Esta é a Lanterna da Vigília. A chama dela não se apaga enquanto houver alguém que lembre por que ela acende. Hoje, ao entardecer, nós dois vamos subir a serra e reacender a chama grande.'),
+      L('Vô Tomás', 'Mas escuta: a lanterna é dela. A tua luz, a gente ainda vai treinar — e ela vai apagar nas primeiras vezes, que nem a de todo guardião.'),
       L('Elian', 'Eu também? Mas eu tenho nove anos, vô.'),
       L('Vô Tomás', 'E já não respondeu quando a Sombra chamou. Tem guardião de barba branca que não passaria nesse teste, Elian. A vigília não escolhe pela idade. Escolhe pelo coração que fica.'),
       L('Elian', 'Então tá. Eu vou. Mas o senhor vai do meu lado o caminho inteiro, tá?'),
