@@ -9,6 +9,7 @@
     <script defer src="../systems/display.js"></script>
     <link rel="stylesheet" href="../systems/display.css">
     <title>Legends of Eldoria - Gameplay</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 
     <link rel="stylesheet" href="game.css">
 </head>
@@ -36,21 +37,44 @@
     </script>
 
     <!-- Canvas principal -->
-    <canvas id="gameCanvas"></canvas>
+    <canvas id="gameCanvas" role="img" aria-label="Fase do herói adulto em Eldoria"></canvas>
+
+    <!-- HUD de combate: vida do jogador e Sombras derrotadas -->
+    <div id="hud" aria-label="Estado do combate">
+        <div id="hud-vida">
+            <span id="hud-vida-rotulo">Vida</span>
+            <div id="hud-vida-trilho" role="progressbar"
+                 aria-label="Vida do jogador" aria-valuemin="0"
+                 aria-valuemax="100" aria-valuenow="100">
+                <div id="hud-vida-preenchimento"></div>
+            </div>
+            <span id="hud-vida-texto">100/100</span>
+        </div>
+        <p id="hud-sombras">Sombras derrotadas: 0/3</p>
+        <p id="hud-controles">← → ou A/D mover · Espaço/W/↑ pular · J/K/F ou clique atacar</p>
+    </div>
+
+    <!-- Game over: aparece ao morrer, retentar devolve vida e Sombras -->
+    <section id="game-over" aria-label="Fim de jogo" hidden>
+        <h1>Você caiu…</h1>
+        <p>As Sombras de Brumavale venceram desta vez.</p>
+        <button type="button" id="btn-retentar">Retentar</button>
+        <a id="game-over-menu" href="../Index.html">Voltar ao menu</a>
+    </section>
 
     <!-- Controles Mobile -->
     <div id="mobile-controls">
 
         <div class="d-pad">
-            <button id="btn-left" class="control-btn">◀</button>
-            <button id="btn-right" class="control-btn">▶</button>
+            <button id="btn-left" class="control-btn" aria-label="Mover para a esquerda">◀</button>
+            <button id="btn-right" class="control-btn" aria-label="Mover para a direita">▶</button>
         </div>
 
         <div class="action-pad">
-            <button id="btn-attack"
+            <button id="btn-attack" aria-label="Atacar"
                     class="control-btn action-btn disabled">⚔️</button>
 
-            <button id="btn-jump"
+            <button id="btn-jump" aria-label="Pular"
                     class="control-btn action-btn">▲</button>
         </div>
 
@@ -65,6 +89,9 @@
     <!-- Personagem -->
     <script src="hero-frames.js"></script>
     <script src="player.js"></script>
+
+    <!-- Combate: inimigo Sombra, dano, partículas -->
+    <script src="../systems/combate.js"></script>
 
     <!-- Sistema principal do jogo -->
     <script src="game.js"></script>

@@ -9,12 +9,16 @@ const houseLayout = {
   rooms: [
     {
       width: 690,
+      // O banquinho fica encostado na parede, atrás da faixa de circulação
+      // (como a mesa e a lareira): sólido, ele prendia o menino entre o
+      // colchão e ele logo ao despertar (B01). O menino passa na frente dele.
       solids: [
         { id: 'colchão', left: 124, right: 257, top: 265 },
-        { id: 'banquinho', left: 272, right: 300, top: 270 },
         { id: 'baú', left: 481, right: 566, top: 251 },
       ],
-      points: { toKitchen: [648, 226], bed: [258, 264], window: [337, 164], toy: [522, 220] },
+      // O ponto da cama fica acima do colchão para o losango indicador não
+      // cobrir o cabelo/rosto do menino ao lado da cama (B05).
+      points: { toKitchen: [648, 226], bed: [258, 232], window: [337, 164], toy: [522, 220] },
     },
     {
       width: 642,

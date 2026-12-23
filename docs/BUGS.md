@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Instalação e percurso](JOGAR.md) · [Referência técnica](CONTINUIDADE.md) · [Como testar](TESTES.md)
 
-**Revisão de 23/12/2026** · Código jogável [`a37a51d`](https://github.com/Jean4488/LegendsOfEldoria/commit/a37a51dd225a928524551798b698f0b3d2a71b13). Os problemas abaixo têm evidências e níveis de urgência diferentes. B01 a B04 apareceram no ensaio em Node e Canvas. Os relatos anteriores de celular continuam na fila de validação. Esta revisão documenta os problemas e mantém a jogabilidade como estava.
+**Revisão de 23/12/2026 (super atualização)** · Base [`2ca260f`](https://github.com/Jean4488/LegendsOfEldoria/commit/2ca260f) da `feat/casa-do-limiar`. **B01–B06, B08 e B09 foram corrigidos** nesta atualização; **B07 continua aberto** por ser decisão de arte. As descrições abaixo ficam como registro do problema original, cada uma com o estado atual. Os relatos anteriores de celular continuam na fila de validação em aparelho físico.
 
 ## Apareceu o adulto
 
@@ -30,14 +30,14 @@ Em uma cópia com Git, `git status --short --branch` mostra a branch e `git log 
 | O Acode abre a cópia anterior | Feche a prévia anterior e confira a pasta selecionada no editor. Use a prévia do arquivo da nova raiz. Compare com a mesma cópia servida pelo Termux. |
 | “Não foi possível abrir…” | Anote o arquivo. Confira se a extração terminou e se a pasta `cutscene` veio junto. O largo usa `cutscene/art/moradores.webp`. Reponha a cópia completa em outra pasta e use **Tentar novamente**. |
 | Sumiu meu save | Volte ao navegador, perfil, protocolo, endereço e porta usados na partida. Confira o armazenamento do site. Evite limpar dados ou confirmar **Novo Jogo** durante o diagnóstico. |
-| Não consigo sair da cama | Avance o balão, espere a animação acabar, segure direita e toque em **Pular**. Veja B01. |
+| Não consigo sair da cama | Avance o balão e espere a animação acabar; os primeiros passos foram liberados na super atualização (B01 corrigido). Se ainda travar, anote a versão. |
 | Não consigo fazer a porta abrir | No Limiar, investigue janela, lareira e mesa. A primeira volta ao corredor é intencional. Na casa real, termine a conversa com o avô. |
 | Está mudo ou a tela cheia saiu | Toque em **Ativar som** se aparecer. Após uma troca de página, toque no jogo e tente **⛶**. Confira os volumes, a rotação e se a prévia permite tela cheia. |
-| Ajudei a moradora e nada novo apareceu | O evento da bilha é o último implementado. Dá para voltar pela porta azul. |
+| Ajudei a moradora e nada novo apareceu | Fale com ela de novo: ela entrega a broa prometida. Leve a broa ao avô e depois volte ao largo, perto do poço, para o gancho da chama — fim do trecho atual. |
 
 ## Problemas reproduzidos
 
-### B01 · Pouco espaço para sair da cama — alta prioridade
+### B01 · Pouco espaço para sair da cama — ✅ corrigido na super atualização
 
 Depois do primeiro ou do segundo despertar, tente andar para a direita sem pular. O menino chega ao chão em `x=264`. Entre colchão e banquinho, o centro do corpo só pode ir de `263` a `266`. Parece que o controle falhou. **Segure direita e pule**. O jogador deveria conseguir dar os primeiros passos livremente ou receber uma indicação clara do salto.
 
@@ -45,17 +45,17 @@ Depois do primeiro ou do segundo despertar, tente andar para a direita sem pular
 
 ![O menino entre a cama e o banquinho, com o losango da cama sobre o cabelo](imagens/quarto.webp)
 
-### B02 · Uma fala congela o salto — prioridade média
+### B02 · Uma fala congela o salto — ✅ corrigido na super atualização
 
 Assim que os controles aparecerem, pule para a direita e examine **Cama** durante a subida, antes que o botão mude para **Janela**. Com a conversa aberta, o menino fica suspenso. A queda volta ao terminar as falas. Isso também explica algumas imagens de menino no ar depois de levantar.
 
 **Para evitar**, espere aterrissar antes de examinar. Em [`house.js`](../game/prologue/house.js), `closest()` mede só a distância horizontal e `update()` pausa a física durante a fala. Uma possível correção é adiar a conversa até o pouso. Conferir também o disco, as portas e o chamado da luz.
 
-### B03 · Janela indica um beiral vazio com o pássaro visível — prioridade média
+### B03 · Janela indica um beiral vazio com o pássaro visível — ✅ corrigido na super atualização
 
 Depois do segundo despertar, examine a **Janela** duas vezes enquanto a ave está pousada. A segunda observação diz “O beiral agora está vazio.” O desenho continua no beiral. A investigação segue normalmente. A fala de releitura em [`house.js`](../game/prologue/house.js) precisa combinar com o estado visível da ave.
 
-### B04 · A ave volta de repente ao início do voo — prioridade média
+### B04 · A ave volta de repente ao início do voo — ✅ corrigido na super atualização
 
 Fique diante da janela na casa real por pelo menos oito segundos. A cada ciclo de sete segundos, a âncora salta de perto de `(344, 197)` para `(327, 186)` e o pouso recomeça. Observar a transição em [`drawRobin`](../game/prologue/cast.js). Um pouso único ou uma decolagem contínua evitaria o salto. **A ave parada no ar no Limiar é uma pista intencional.**
 
@@ -63,11 +63,11 @@ Fique diante da janela na casa real por pelo menos oito segundos. A cada ciclo d
 
 | ID | Evidência e impacto | Próxima verificação |
 | --- | --- | --- |
-| B05 · Marcador | Na imagem de B01, o losango da cama cobre parte do cabelo e do rosto depois da descida. | Reposicionar o indicador e testar os dois lados da cama em quatro formatos. |
-| B06 · Pista do corredor | Em [`story.js`](../game/prologue/story.js), `doorBack` cita “o banco no corredor”. O banco está na sala. O disco está na **mesa do corredor**. | Rever a fala com a disposição atual e verificar se uma pessoa nova acha o disco. |
-| B07 · Fogo | A pintura da sala sugere fogo aceso também no Limiar. A fala menciona brasas e a ausência de estalos. Pode confundir a leitura da pista. | Rever imagem, iluminação e som dos dois planos antes de decidir se a diferença é suficiente. |
-| B08 · Gravação local | O capítulo captura falhas de escrita em `localStorage` sem avisar. O jogador pode avançar sem conseguir retomar. Risco identificado no código. | Testar gravação bloqueada e armazenamento cheio em perfil descartável. Dar prioridade a um aviso visível de falha. |
-| B09 · Checkpoint do adulto | [`game.js`](../game/game.js) remove `eldoria_save_data` ao entrar diretamente na fase com intenção diferente de `continue`. Risco de perda de progresso. | Para testar o adulto use a [entrada técnica](CONTINUIDADE.md#rotas-e-salvamento) em perfil separado. Proteger o checkpoint antes de alterar o fluxo. |
+| B05 · Marcador — ✅ corrigido | Na imagem de B01, o losango da cama cobre parte do cabelo e do rosto depois da descida. | Reposicionar o indicador e testar os dois lados da cama em quatro formatos. |
+| B06 · Pista do corredor — ✅ corrigido (a fala cita a mesa) | Em [`story.js`](../game/prologue/story.js), `doorBack` cita “o banco no corredor”. O banco está na sala. O disco está na **mesa do corredor**. | Rever a fala com a disposição atual e verificar se uma pessoa nova acha o disco. |
+| B07 · Fogo — ⚠️ aberto (decisão de arte) | A pintura da sala sugere fogo aceso também no Limiar. A fala menciona brasas e a ausência de estalos. Pode confundir a leitura da pista. | Rever imagem, iluminação e som dos dois planos antes de decidir se a diferença é suficiente. |
+| B08 · Gravação local — ✅ corrigido (falha ao salvar avisa o jogador) | O capítulo captura falhas de escrita em `localStorage` sem avisar. O jogador pode avançar sem conseguir retomar. Risco identificado no código. | Testar gravação bloqueada e armazenamento cheio em perfil descartável. Dar prioridade a um aviso visível de falha. |
+| B09 · Checkpoint do adulto — ✅ corrigido (entrada direta não apaga o checkpoint) | [`game.js`](../game/game.js) remove `eldoria_save_data` ao entrar diretamente na fase com intenção diferente de `continue`. Risco de perda de progresso. | Para testar o adulto use a [entrada técnica](CONTINUIDADE.md#rotas-e-salvamento) em perfil separado. Proteger o checkpoint antes de alterar o fluxo. |
 
 ## O que mudou desde os relatos no celular
 

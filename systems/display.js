@@ -60,3 +60,41 @@
   document.addEventListener('fullscreenchange', sync);
   sync();
 })();
+
+// Aviso de orientação: em retrato sugere girar o aparelho, sem travar o
+// jogo. Quem preferir continuar em retrato dispensa o aviso (vale pela
+// sessão) e segue jogando normalmente.
+(() => {
+  const KEY = 'eldoria_rotate_dismissed';
+  let dismissed = false;
+  try {
+    dismissed = sessionStorage.getItem(KEY) === '1';
+  } catch {}
+  const hint = document.createElement('div');
+  hint.id = 'rotate-hint';
+  hint.setAttribute('role', 'status');
+  hint.hidden = true;
+  const text = document.createElement('span');
+  text.textContent = '↻ Gire o aparelho para jogar em paisagem';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Continuar assim';
+  close.setAttribute('aria-label', 'Dispensar aviso e continuar em retrato');
+  close.addEventListener('click', () => {
+    dismissed = true;
+    hint.hidden = true;
+    try {
+      sessionStorage.setItem(KEY, '1');
+    } catch {}
+  });
+  hint.append(text, close);
+  document.body.append(hint);
+  const portrait = window.matchMedia('(orientation: portrait)');
+  function sync() {
+    hint.hidden = dismissed || !portrait.matches || window.innerWidth >= 1024;
+  }
+  portrait.addEventListener?.('change', sync);
+  window.addEventListener('resize', sync);
+  window.addEventListener('orientationchange', sync);
+  sync();
+})();

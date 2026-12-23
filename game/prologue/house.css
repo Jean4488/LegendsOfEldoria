@@ -290,3 +290,36 @@ header strong {
 .bedside header {
   visibility: hidden;
 }
+
+/* Retrato: o balão de fala não pode cobrir Menu/tela cheia nem estourar a
+   largura; no despertar ele desce para baixo da fileira de botões. */
+@media (orientation: portrait) {
+  #speech {
+    width: min(94%, 640px);
+  }
+  .bedside #speech {
+    top: calc(max(5px, env(safe-area-inset-top)) + 54px);
+    width: min(94%, 560px);
+  }
+  #thought {
+    bottom: 30%;
+    width: max-content;
+    max-width: 92%;
+  }
+  #controls button {
+    min-width: 56px;
+    min-height: 52px;
+  }
+}
+
+/* Foco visível para navegação por teclado. */
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #ffe99d;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #runes {
+    transition: none;
+  }
+}

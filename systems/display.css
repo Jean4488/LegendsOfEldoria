@@ -16,3 +16,48 @@
 [data-fullscreen][hidden] {
   display: none;
 }
+#rotate-hint {
+  position: fixed;
+  z-index: 200;
+  top: calc(max(8px, env(safe-area-inset-top)) + 152px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 8px 8px 14px;
+  color: #fff1ca;
+  background: #172028e8;
+  border: 1px solid #c8ac72;
+  border-radius: 18px;
+  box-shadow: 0 4px 16px #100f1540;
+  font: 13px system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+#rotate-hint[hidden] {
+  display: none;
+}
+#rotate-hint button {
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 4px 12px;
+  color: #ffebaf;
+  background: #3a2c1c;
+  border: 1px solid #c09b5c;
+  border-radius: 999px;
+  font: inherit;
+  cursor: pointer;
+}
+#rotate-hint button:focus-visible {
+  outline: 2px solid #ffe99d;
+  outline-offset: 2px;
+}
+[data-fullscreen]:focus-visible {
+  outline: 3px solid #ffe99d;
+  outline-offset: 2px;
+}

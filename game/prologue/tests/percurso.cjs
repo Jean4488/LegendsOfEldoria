@@ -99,8 +99,31 @@ const url = process.env.ELDORIA_URL || 'http://127.0.0.1:8104/';
         await examine('Poço');
         await examine('Erguer balde');
         await examine('Moradora');
+        // Continuação: broa da moradora, entrega ao avô e gancho no largo.
+        await examine('Moradora');
+        assert(
+          await p.evaluate(() => JSON.parse(localStorage.eldoria_prologue_v1).seen.broa === true),
+        );
+        await examine('Porta azul', -1);
+        await examine('Sala', -1);
+        await examine('Avô', -1);
+        assert(
+          await p.evaluate(
+            () => JSON.parse(localStorage.eldoria_prologue_v1).seen.delivered === true,
+          ),
+        );
+        await examine('Porta azul');
+        await p.waitForFunction(() => document.querySelector('#loading').hidden);
+        await p.keyboard.down('ArrowRight');
+        await speak.waitFor({ timeout: 15000 });
+        await p.keyboard.up('ArrowRight');
+        await lines();
+        assert(
+          await p.evaluate(() => JSON.parse(localStorage.eldoria_prologue_v1).seen.hook === true),
+        );
         await p.locator('#journal').click();
         assert(await p.locator('#quest').isVisible());
+        assert((await p.locator('#quest').textContent()).includes('continua'));
         await p.locator('#menu').click();
         await p.evaluate(() => localStorage.setItem('eldoria_save_data', '{"checkpointId":"legacy"}'));
         await p.getByRole('button', { name: 'Continuar', exact: true }).click();

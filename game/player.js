@@ -50,7 +50,11 @@ class Player {
         this.jumpWasReleasedDuringPrep = false;
         this.jumpLanding = false;
         this.jumpLandingTimer = 0;
-        this.jumpLandingDuration = 0.10;
+        this.jumpLandingDuration = 0.16;
+        // Buffer de entrada: um toque um instante antes do pouso (ou entre
+        // quadros) ainda vira pulo ao tocar o chão, em vez de se perder.
+        this.jumpBufferTimer = 0;
+        this.jumpBufferWindow = 0.14;
         this.hasJumped = false;
         this.jumpConfig = { apexThreshold: 150 };
 
@@ -129,6 +133,7 @@ class Player {
         this.hp -= amount;
         this.isAttacking = false; this.comboStep = 0; this.comboQueued = false;
         this.jumpPreparing = false; this.jumpLanding = false;
+        this.jumpBufferTimer = 0;
         if (this.hp <= 0) {
             this.hp = 0; this.isDead = true;
         } else {
@@ -161,6 +166,7 @@ class Player {
         this.jumpsLeft--;
         this.grounded = false; this.isGliding = false;
         this.jumpPreparing = false; this.jumpLanding = false;
+        this.jumpBufferTimer = 0;
         this.hasJumped = true;
         this.currentAnim = first ? 'jump' : 'doublejump';
         this.currentFrame = first ? 3 : 0;
@@ -192,13 +198,30 @@ class Player {
         const jumpReleased = !keys.jump && this.prevJumpKey;
         const actionPressed = !!keys.action && !this.prevActionKey;
 
-        if (jumpPressed && this.jumpsLeft > 0 && !this.isDead && !this.isHurt) {
+        if (jumpPressed) this.jumpBufferTimer = this.jumpBufferWindow;
+        else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+
+        // O pulo sai do toque atual ou do buffer, se o pouso acabou de
+        // acontecer. No ar, com pulos restantes, o toque continua imediato
+        // (pulo duplo); o buffer só espera quando não há pulo disponível.
+        const bufferedLandingJump =
+            this.jumpBufferTimer > 0 && this.grounded && this.jumpsLeft === this.maxJumps;
+        if (
+            (jumpPressed || bufferedLandingJump) &&
+            this.jumpsLeft > 0 &&
+            !this.isDead &&
+            !this.isHurt
+        ) {
             if (this.grounded && this.jumpsLeft === this.maxJumps) {
                 this.jumpPreparing = true;
                 this.jumpPrepTimer = 0;
-                this.jumpWasReleasedDuringPrep = false;
+                this.jumpWasReleasedDuringPrep = !keys.jump;
                 this.jumpLanding = false;
-            } else if (!this.jumpPreparing) this.executeJump();
+                this.jumpBufferTimer = 0;
+            } else if (jumpPressed && !this.jumpPreparing) {
+                this.jumpBufferTimer = 0;
+                this.executeJump();
+            }
         }
         if (this.jumpPreparing) {
             this.jumpPrepTimer += dt;
@@ -235,13 +258,19 @@ class Player {
         this.checkCollisions(platforms, 'x');
         const wasGrounded = this.grounded;
         const wasFalling = this.vy > 0;
+        const impactVy = this.vy;
         this.y += this.vy * dt;
         this.grounded = false;
         this.checkCollisions(platforms, 'y');
 
-        if (!wasGrounded && this.grounded && wasFalling && this.hasJumped) {
+        // Pouso mais suave: a animação de aterrissagem dura conforme a
+        // velocidade da queda (também ao cair de uma plataforma, não só
+        // depois de pular) e um pouso forte amortece o avanço horizontal.
+        if (!wasGrounded && this.grounded && wasFalling && impactVy > 180) {
             this.jumpLanding = true;
             this.jumpLandingTimer = 0;
+            this.jumpLandingDuration = Math.min(0.26, 0.12 + impactVy / 5000);
+            if (impactVy > 520) this.vx *= 0.55;
             this.hasJumped = false;
         }
         if (this.jumpPreparing && !this.grounded) this.executeJump();

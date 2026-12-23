@@ -57,8 +57,12 @@ performance.measure('eldoria-canvas', 'eldoria-canvas-inicio');
 let previousHeight = canvas.height;
 
 // ==========================================
-// 2. CONTROLES MOBILE
+// 2. CONTROLES: TOQUE, TECLADO E CLIQUE
 // ==========================================
+// Três fontes alimentam o mesmo `keys` que o Player lê: botões de
+// toque, teclado (mesmo padrão do prólogo da criança) e clique para
+// atacar. Cada fonte tem seu estado e `atualizarKeys` funde tudo,
+// para soltar o dedo não cancelar uma tecla ainda segurada (e vice-versa).
 
 /** @type {Record<ControlKey, boolean>} */
 const keys = {
@@ -67,6 +71,67 @@ const keys = {
     jump: false,
     action: false
 };
+
+/** @type {Record<ControlKey, boolean>} */
+const touchKeys = {
+    left: false,
+    right: false,
+    jump: false,
+    action: false
+};
+
+/** Códigos de tecla (e.code) segurados agora. */
+const teclasPressionadas = new Set();
+let cliqueAtaque = false;
+
+// Buffer de entrada: um toque/clique/tecla muito rápido pode começar
+// e terminar entre dois frames, antes de o Player amostrar `keys`.
+// Guardar o comando por 0,18s garante que ele seja visto uma vez.
+let bufferPulo = 0;
+let bufferAcao = 0;
+
+/** @type {Record<string, ControlKey>} */
+const MAPA_TECLAS = {
+    ArrowLeft: 'left',
+    KeyA: 'left',
+    ArrowRight: 'right',
+    KeyD: 'right',
+    Space: 'jump',
+    ArrowUp: 'jump',
+    KeyW: 'jump',
+    KeyJ: 'action',
+    KeyK: 'action',
+    KeyF: 'action',
+    KeyE: 'action'
+};
+
+function atualizarKeys() {
+    keys.left = touchKeys.left ||
+        teclasPressionadas.has('ArrowLeft') ||
+        teclasPressionadas.has('KeyA');
+    keys.right = touchKeys.right ||
+        teclasPressionadas.has('ArrowRight') ||
+        teclasPressionadas.has('KeyD');
+    keys.jump = touchKeys.jump || bufferPulo > 0 ||
+        teclasPressionadas.has('Space') ||
+        teclasPressionadas.has('ArrowUp') ||
+        teclasPressionadas.has('KeyW');
+    keys.action = touchKeys.action || cliqueAtaque || bufferAcao > 0 ||
+        teclasPressionadas.has('KeyJ') ||
+        teclasPressionadas.has('KeyK') ||
+        teclasPressionadas.has('KeyF') ||
+        teclasPressionadas.has('KeyE');
+}
+
+function limparControles() {
+    teclasPressionadas.clear();
+    cliqueAtaque = false;
+    bufferPulo = 0;
+    bufferAcao = 0;
+    touchKeys.left = touchKeys.right = false;
+    touchKeys.jump = touchKeys.action = false;
+    atualizarKeys();
+}
 
 /**
  * @param {string} btnId
@@ -77,18 +142,36 @@ function bindTouch(btnId, keyName) {
 
     if (!btn) return;
 
-    /** @param {TouchEvent} e */
+    // Toque muito rápido em pulo/ataque podia começar e terminar entre
+    // dois quadros e nunca ser visto pelo loop. A trava mantém a tecla
+    // "pressionada" por um instante mínimo para o toque sempre registrar.
+    const latchMs = keyName === 'jump' || keyName === 'action' ? 90 : 0;
+    let pressedAt = 0;
+    let releaseTimer = 0;
+
     const press = (e) => {
         e.preventDefault();
-        keys[keyName] = true;
+        clearTimeout(releaseTimer);
+        pressedAt = performance.now();
+        touchKeys[keyName] = true;
+        if (keyName === 'jump') bufferPulo = 0.18;
+        if (keyName === 'action') bufferAcao = 0.18;
+        atualizarKeys();
         btn.classList.add('active');
     };
 
-    /** @param {TouchEvent} e */
     const release = (e) => {
         e.preventDefault();
-        keys[keyName] = false;
-        btn.classList.remove('active');
+        const wait = latchMs - (performance.now() - pressedAt);
+        const finish = () => {
+            touchKeys[keyName] = false;
+            atualizarKeys();
+            btn.classList.remove('active');
+        };
+        if (wait > 0) {
+            clearTimeout(releaseTimer);
+            releaseTimer = setTimeout(finish, wait);
+        } else finish();
     };
 
     btn.addEventListener('touchstart', press, {
@@ -101,6 +184,20 @@ function bindTouch(btnId, keyName) {
 
     btn.addEventListener('touchcancel', release, {
         passive: false
+    });
+
+    // Mouse/caneta também jogam (e o botão responde ao clique no desktop).
+    btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') press(e);
+    });
+    btn.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'touch') release(e);
+    });
+    btn.addEventListener('pointercancel', (e) => {
+        if (e.pointerType !== 'touch') release(e);
+    });
+    btn.addEventListener('pointerleave', (e) => {
+        if (e.pointerType !== 'touch' && keys[keyName]) release(e);
     });
 }
 
@@ -115,6 +212,55 @@ if (actionBtn) {
 }
 
 bindTouch('btn-attack', 'action');
+
+// Teclado: setas/A-D movem, Espaço/W/seta-cima pulam, J/K/F/E atacam.
+window.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+    // Na tela de game over, Enter ou R retenta (respawnJogador é
+    // declarada mais abaixo; declaração de função é içada).
+    if (e.code === 'Enter' || e.code === 'KeyR') {
+        const painel = document.getElementById('game-over');
+        if (painel && !painel.hidden) {
+            e.preventDefault();
+            respawnJogador();
+            return;
+        }
+    }
+
+    if (!(e.code in MAPA_TECLAS)) return;
+    e.preventDefault(); // Espaço/setas não rolam a página
+    if (!e.repeat) {
+        if (MAPA_TECLAS[e.code] === 'jump') bufferPulo = 0.18;
+        if (MAPA_TECLAS[e.code] === 'action') bufferAcao = 0.18;
+    }
+    teclasPressionadas.add(e.code);
+    atualizarKeys();
+});
+
+window.addEventListener('keyup', (e) => {
+    if (!(e.code in MAPA_TECLAS)) return;
+    teclasPressionadas.delete(e.code);
+    atualizarKeys();
+});
+
+// Clique no cenário ataca (o painel de game over cobre o canvas,
+// então clicar em Retentar não dispara golpe).
+canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    cliqueAtaque = true;
+    bufferAcao = 0.18;
+    atualizarKeys();
+});
+
+window.addEventListener('mouseup', () => {
+    if (!cliqueAtaque) return;
+    cliqueAtaque = false;
+    atualizarKeys();
+});
+
+// Perder o foco com tecla segurada não deixa o herói andando sozinho.
+window.addEventListener('blur', limparControles);
 
 // ==========================================
 // 3. JOGADOR
@@ -156,12 +302,18 @@ const camera = {
 // 6. SISTEMA DE SALVAMENTO
 // ==========================================
 
-const sessionIntent =
-    localStorage.getItem('eldoria_session_intent') || 'new';
+// Sem intenção registrada (entrada direta/técnica na fase), o checkpoint
+// existente é preservado: só um Novo Jogo explícito ('new') o apaga (B09).
+let sessionIntent = null;
+try {
+    sessionIntent = localStorage.getItem('eldoria_session_intent');
+} catch {}
 
 if (sessionIntent === 'continue') {
-    const rawData =
-        localStorage.getItem('eldoria_save_data');
+    let rawData = null;
+    try {
+        rawData = localStorage.getItem('eldoria_save_data');
+    } catch {}
 
     if (rawData) {
         try {
@@ -185,8 +337,10 @@ if (sessionIntent === 'continue') {
             console.error('Erro ao ler o Save:', e);
         }
     }
-} else {
-    localStorage.removeItem('eldoria_save_data');
+} else if (sessionIntent === 'new') {
+    try {
+        localStorage.removeItem('eldoria_save_data');
+    } catch {}
 }
 
 // ==========================================
@@ -273,6 +427,86 @@ const checkpoints = [
         height: 60
     }
 ];
+
+// ==========================================
+// 8.1 COMBATE: SOMBRAS, HUD E RESPAWN
+// ==========================================
+
+// Três Sombras ao longo do chão da fase: a primeira depois das
+// plataformas iniciais, para dar tempo de aprender os controles.
+const combate = new SistemaCombate();
+const yChao = levelPlatforms[0].y;
+combate.adicionarSombra(650, yChao);
+combate.adicionarSombra(1200, yChao);
+combate.adicionarSombra(1950, yChao);
+
+const hudVidaPreenchimento =
+    document.getElementById('hud-vida-preenchimento');
+const hudVidaTrilho = document.getElementById('hud-vida-trilho');
+const hudVidaTexto = document.getElementById('hud-vida-texto');
+const hudSombras = document.getElementById('hud-sombras');
+const gameOverEl = document.getElementById('game-over');
+
+let hudUltimoEstado = '';
+
+function atualizarHUD() {
+    const estado = player.hp + '/' + player.maxHp + ':' +
+        combate.derrotadas + '/' + combate.total;
+    if (estado === hudUltimoEstado) return;
+    hudUltimoEstado = estado;
+
+    const percentual = Math.max(0, (player.hp / player.maxHp) * 100);
+    hudVidaPreenchimento.style.width = percentual + '%';
+    hudVidaPreenchimento.classList.toggle('baixa', percentual <= 30);
+    hudVidaTexto.textContent = player.hp + '/' + player.maxHp;
+    hudVidaTrilho.setAttribute('aria-valuenow', String(player.hp));
+    hudVidaTrilho.setAttribute('aria-valuemax', String(player.maxHp));
+    hudSombras.textContent = 'Sombras derrotadas: ' +
+        combate.derrotadas + '/' + combate.total;
+}
+
+let tempoMorte = 0;
+
+/** Volta ao início da fase com vida cheia e as Sombras revividas. */
+function respawnJogador() {
+    player.x = 100;
+    player.y = levelPlatforms[0].y - player.height;
+    player.vx = 0;
+    player.vy = 0;
+    player.hp = player.maxHp;
+    player.isDead = false;
+    player.isHurt = false;
+    player.invulnerable = false;
+    player.invulnTimer = 0;
+    player.isAttacking = false;
+    player.comboStep = 0;
+    player.comboQueued = false;
+    player.attackHitbox = null;
+    player.facingRight = true;
+    player.jumpsLeft = player.maxJumps;
+    player.usedDoubleJump = false;
+    player.isGliding = false;
+    player.currentAnim = 'idle';
+    player.currentFrame = 0;
+
+    combate.reiniciar();
+    limparControles();
+    tempoMorte = 0;
+    gameOverEl.hidden = true;
+    if (document.activeElement) document.activeElement.blur();
+
+    camera.x = player.x + player.width / 2 - canvas.width / 2;
+    camera.y = player.y + player.height / 2 - canvas.height / 1.5;
+    atualizarHUD();
+}
+
+document.getElementById('btn-retentar')
+    .addEventListener('click', respawnJogador);
+
+atualizarHUD();
+
+// Acesso para testes automatizados e depuração no console.
+window.eldoriaJogo = { player, combate, keys, camera, respawnJogador };
 
 // ==========================================
 // 9. DETALHES VISUAIS DO TERRENO
@@ -495,6 +729,8 @@ function resize() {
         cp.y += diffY;
     }
 
+    combate.deslocarY(diffY);
+
     canvas.height = currentHeight;
     previousHeight = currentHeight;
 }
@@ -628,10 +864,15 @@ function saveGame(cpId) {
     data.checkpointId = cpId;
     data.fase = 'fase_1';
 
-    localStorage.setItem(
-        'eldoria_save_data',
-        JSON.stringify(data)
-    );
+    try {
+        localStorage.setItem(
+            'eldoria_save_data',
+            JSON.stringify(data)
+        );
+    } catch {
+        console.warn('[Eldoria] Não foi possível salvar o checkpoint.');
+        return;
+    }
 
     saveMessageTimer = 2.0;
 }
@@ -652,6 +893,26 @@ function gameLoop(timestamp) {
 
     // Atualização do personagem
     player.update(dt, keys, levelPlatforms);
+
+    // O buffer já foi amostrado neste frame; conta o tempo dele.
+    if (bufferPulo > 0 || bufferAcao > 0) {
+        bufferPulo = Math.max(0, bufferPulo - dt);
+        bufferAcao = Math.max(0, bufferAcao - dt);
+        atualizarKeys();
+    }
+
+    // Combate: IA das Sombras, golpes, contato e efeitos
+    combate.atualizar(dt, player, levelPlatforms);
+    atualizarHUD();
+
+    // Morte: deixa a animação de queda tocar antes do game over
+    if (player.isDead && gameOverEl.hidden) {
+        tempoMorte += dt;
+        if (tempoMorte >= 1.4) {
+            gameOverEl.hidden = false;
+            document.getElementById('btn-retentar').focus();
+        }
+    }
 
     // ======================================
     // NOVO: POEIRA E VENTO
@@ -754,6 +1015,9 @@ function gameLoop(timestamp) {
     if (window.vfx) {
         window.vfx.draw(ctx);
     }
+
+    // Sombras, partículas e números de dano
+    combate.desenhar(ctx);
 
     // Personagem por cima dos efeitos
     player.draw(ctx);

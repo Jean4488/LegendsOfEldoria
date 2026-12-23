@@ -6,17 +6,18 @@
   />
   <script defer src="../../systems/display.js"></script>
 <link rel="stylesheet" href="../../systems/display.css">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
 <title>A Casa do Limiar · Legends of Eldoria</title
   ><link rel="stylesheet" href="house.css" />
   <main>
-    <canvas aria-label="Interior da casa de Brumavale"></canvas>
+    <canvas role="img" aria-label="Interior da casa de Brumavale"></canvas>
     <header>
       <small>CAPÍTULO I · A CASA DO LIMIAR</small><strong id="room"></strong>
       <div class="vitals">
         <span aria-hidden="true">♥</span>
         <progress id="hp" aria-label="Vida" max="100" value="100"></progress>
         <output id="life-count">100/100</output>
-        <button id="journal" aria-controls="quest">Diário</button>
+        <button id="journal" aria-controls="quest" aria-expanded="false">Diário</button>
       </div>
       <span id="quest" aria-live="polite"></span>
     </header>
@@ -30,7 +31,7 @@
       <div><button id="use" disabled>Examinar</button><button id="jump">Pular</button></div>
     </section>
     <aside id="thought" aria-live="polite" hidden></aside>
-    <button id="speech" hidden><small></small><span></span><em>Avançar ›</em></button>
+    <button id="speech" aria-label="Avançar conversa" hidden><small></small><span></span><em>Avançar ›</em></button>
     <section id="disc" hidden aria-label="Disco das sete marcas">
       <small>NA MESA DO CORREDOR</small>
       <p>Uma marca de luz. Um risco no aro.</p>

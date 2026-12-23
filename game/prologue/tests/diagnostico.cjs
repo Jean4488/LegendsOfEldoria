@@ -188,12 +188,15 @@ async function run(width) {
   if (trace.boy[0] - start < 5) notes.push('B01 — pouco espaço para andar ao despertar');
   assert(firstBird);
   assert.deepEqual(trace.bird, firstBird);
+  // Com B01 corrigido o menino anda livre ao despertar; volta para perto
+  // da cama para exercitar o exame no meio do salto (B02).
+  await walk('Cama', 'left');
   await step(2);
   press('jump');
   press('right');
-  await step(9);
+  await step(6);
   stop();
-  if (trace.boy[1] < 265 && el('use').textContent === 'Cama' && !el('use').disabled) {
+  if (trace.boy[1] < 300 && !el('use').disabled) {
     const y = trace.boy[1];
     use();
     await step(65);
@@ -288,7 +291,35 @@ async function run(width) {
   await visit('Moradora');
   assert(save().seen.helped);
   el('journal').onclick();
-  assert(save().journal && el('quest').textContent.includes('encheu'));
+  assert(save().journal && el('quest').textContent.includes('broa prometida'));
+  // Continuação: a moradora entrega a broa e o menino a leva ao avô.
+  await visit('Moradora');
+  assert.equal(save().seen.broa, true);
+  assert(el('quest').textContent.includes('Leve a broa ao avô'));
+  await visit('Moradora');
+  assert.equal(save().seen.delivered, undefined);
+  await visit('Porta azul', 'left');
+  await visit('Sala', 'left');
+  await visit('Avô', 'left');
+  assert.equal(save().seen.delivered, true);
+  assert(el('quest').textContent.includes('Confira o largo'));
+  await visit('Avô');
+  assert.equal(save().seen.hook, undefined);
+  // Gancho: voltar ao largo e caminhar até perto do poço.
+  await walk('Porta azul');
+  use();
+  await step(24);
+  assert.equal(save().room, 3);
+  press('right');
+  for (let i = 0; i < 300 && el('speech').hidden; i++) await step();
+  stop();
+  assert(!el('speech').hidden, 'O gancho do largo não disparou');
+  await lines();
+  assert.equal(save().seen.hook, true);
+  assert(el('quest').textContent.includes('continua'));
+  // Rejogar depois do fim do trecho não quebra nem repete o evento.
+  await visit('Moradora');
+  assert.equal(save().seen.hook, true);
   const x = trace.boy[0];
   await resize();
   assert(Math.abs(trace.boy[0] - x) < 0.01);
@@ -299,10 +330,15 @@ async function run(width) {
   await restored.step();
   assert.equal(restored.save().room, 3);
   assert.equal(restored.save().seen.helped, true);
+  assert.equal(restored.save().seen.broa, true);
+  assert.equal(restored.save().seen.delivered, true);
+  assert.equal(restored.save().seen.hook, true);
   assert.equal(restored.el('quest').hidden, false);
+  assert(restored.el('quest').textContent.includes('continua'));
   assert.equal(snapshot.eldoria_save_data, legacy);
   await visit('Porta azul', 'left');
   await visit('Sala', 'left');
+  await visit('Avô', 'left');
   await visit('Quarto', 'left');
   assert.equal(save().room, 0);
   console.log('PASS', width + '×360', 'percurso, banco, disco, save e retorno');

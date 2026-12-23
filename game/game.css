@@ -103,3 +103,133 @@ body, html {
 #stage-progress { width: min(16rem, 75vw); }
 #stage-loading[data-failed] progress { display: none; }
 #stage-loading button { padding: .6rem 1rem; }
+
+/* Foco visível para navegação por teclado. */
+.control-btn:focus-visible,
+#stage-loading button:focus-visible {
+    outline: 3px solid #ffe99d;
+    outline-offset: 2px;
+}
+
+/* =========================================
+   HUD DE COMBATE E GAME OVER
+   ========================================= */
+#hud {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    z-index: 100;
+    pointer-events: none;
+    font-family: Georgia, 'Times New Roman', serif;
+    color: #f5e9c9;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+#hud-vida {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#hud-vida-rotulo {
+    font-size: 15px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#hud-vida-trilho {
+    width: min(240px, 42vw);
+    height: 16px;
+    background: rgba(10, 6, 20, 0.72);
+    border: 2px solid rgba(255, 215, 0, 0.55);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+#hud-vida-preenchimento {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(180deg, #f87171, #b91c1c);
+    transition: width 0.18s ease-out;
+}
+
+#hud-vida-preenchimento.baixa {
+    background: linear-gradient(180deg, #fca5a5, #dc2626);
+    animation: hud-vida-pulso 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes hud-vida-pulso {
+    from { filter: brightness(0.85); }
+    to { filter: brightness(1.35); }
+}
+
+#hud-vida-texto {
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+
+#hud-sombras {
+    margin-top: 6px;
+    font-size: 14px;
+    color: #d8b4fe;
+}
+
+#hud-controles {
+    margin-top: 4px;
+    font-size: 13px;
+    color: rgba(245, 233, 201, 0.75);
+}
+
+/* No toque os botões já dizem tudo; a dica é para quem tem teclado. */
+@media (pointer: coarse) {
+    #hud-controles { display: none; }
+}
+
+#game-over:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 102;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.9rem;
+    padding: 1rem;
+    text-align: center;
+    color: #f5e9c9;
+    background: radial-gradient(ellipse at center,
+        rgba(24, 10, 36, 0.82), rgba(4, 2, 10, 0.96));
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+#game-over h1 {
+    font-size: clamp(2rem, 8vw, 3.4rem);
+    letter-spacing: 0.04em;
+    color: #e9d5ff;
+    text-shadow: 0 0 24px rgba(147, 92, 255, 0.8);
+}
+
+#game-over p {
+    font-size: 1.05rem;
+    color: rgba(245, 233, 201, 0.85);
+}
+
+#btn-retentar {
+    margin-top: 0.4rem;
+    padding: 0.8rem 2.4rem;
+    font: inherit;
+    font-size: 1.15rem;
+    color: #1c1206;
+    background: linear-gradient(180deg, #fde68a, #d97706);
+    border: 2px solid rgba(255, 215, 0, 0.8);
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+#btn-retentar:hover, #btn-retentar:focus-visible {
+    filter: brightness(1.12);
+}
+
+#game-over-menu {
+    color: rgba(245, 233, 201, 0.8);
+    font-size: 0.95rem;
+}
