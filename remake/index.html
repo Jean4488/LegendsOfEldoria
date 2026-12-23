@@ -7,11 +7,20 @@
 <title>Legends of Eldoria — A Casa do Limiar</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<!-- GSAP (tweens de UI/transições). Se o CDN falhar, o core usa o
+     tween interno equivalente e o jogo roda igual — nunca quebra. -->
+<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 </head>
 <body>
 <main id="wrap">
   <div id="stage">
     <canvas id="game" width="960" height="540" aria-label="Legends of Eldoria — área do jogo"></canvas>
+
+    <div id="boot" aria-hidden="true">
+      <span class="boot-flame">🔥</span>
+      <span class="boot-title">Legends of Eldoria</span>
+    </div>
 
     <div id="topbar" aria-label="Botões do jogo">
       <button id="btn-diary" type="button" title="Diário (Q)" aria-label="Abrir o diário">📖</button>
@@ -38,6 +47,7 @@
     <span>J fagulha</span><span>L clarão</span><span>Q diário</span><span>M som</span>
   </p>
   <p id="rotate">Dica: vire o celular de lado para uma tela maior — mas dá para jogar assim também. 🌙</p>
+  <noscript><p id="noscript">Este jogo precisa de JavaScript ligado para acender a lanterna. 🔥</p></noscript>
 </main>
 
 <script src="js/audio.js"></script>
