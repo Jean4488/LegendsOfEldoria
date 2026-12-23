@@ -27,9 +27,14 @@
  *   G.fx.transition(tipo, cb, opts)  transição cinematográfica; cb roda
  *       no meio (tela coberta). tipo: 'fade'|'iris'|'cortina'|'wipe'.
  *       opts:{dur, color, x, y} (x,y = centro da íris).
- *   G.fx.cameraZoom(alvo, dur)  zoom suave (1=normal, 1.25=perto), foco
- *       no player. Volta a 1 a cada goto. Não remapeia o ponteiro:
- *       evite zoom em puzzle de clique preciso.
+ *   G.fx.cameraZoom(alvo, dur[, x, y[, opts]])  zoom suave (1=normal,
+ *       1.25=perto) com foco FIXO capturado na chamada (x,y do mundo ou
+ *       posição do player naquele instante; não persegue o player).
+ *       Com x,y é pulso: volta a 1 sozinho (opts.hold = espera extra).
+ *       Sem x,y, lease de segurança de 20s (opts.hold/opts.lease mudam)
+ *       garante o retorno mesmo se a cena esquecer de voltar. Volta a 1
+ *       a cada goto. Não remapeia o ponteiro: evite zoom em puzzle de
+ *       clique preciso (use G.screenToWorld p/ converter o clique).
  *   G.fx.letterbox(on, altura)  barras de cinema; on=null volta ao auto
  *       (diálogo/cutscene/cartela ligam sozinhos).
  *   G.fx.grade(nome|obj|null)   correção de cor: 'noite'|'casa'|'vila'|
@@ -57,8 +62,27 @@
  *           groundY, platforms:[{x,y,w}], spawn:{x,y,dir}, noPlayer,
  *           music:'vila', bounds:{minX,maxX}, hideObjective, manualPlayer }
  * - input.pressed.X é "apertou neste frame"; input.X é "segurando".
- * - G.camera = {x,y} legado (só desloca o player desenhado pelo core);
- *   lookahead/zoom/shake são internos e movem a camada do mundo toda.
+ * - G.camera = {x,y} legado: desloca o MUNDO TODO (cena, NPCs, player,
+ *   partículas), nunca só o player. Zerado a cada goto.
+ *
+ * === Câmera: UMA transformação mundo->tela (sem overscan) ===
+ *   tela = foco + lookahead + shake + zoom * R(rot) * (mundo - G.camera - foco)
+ *   foco: centro da tela ou ponto fixo do zoom; lookahead: deslocamento
+ *   limitado (±8x/±4y) com deadzone — congela em diálogo/parada (sem
+ *   deriva), velocidade limitada e sem overshoot; shake: ruído suave
+ *   contínuo (sem senos de alta frequência/aliasing); rot: tremor leve.
+ *   G.worldToScreen(x,y) / G.screenToWorld(x,y): mesma fórmula do draw.
+ *   G.dialogue: {current:{who,text,portrait},queue,chars} (leitura);
+ *   G.say(linhas,onDone,{onLine}) chama onLine(linha) a cada linha —
+ *   o medalhão de retrato da caixa segue dialogue.current.who por linha.
+ *   G.setObjectiveTarget(x,y[,rótulo]|null): marcador discreto do
+ *   objetivo (some perto/em diálogo); cena pode declarar
+ *   objectiveTarget(G)->{x,y,label}|null (tem prioridade).
+ *   G.labelPos(x,y,w,h[,margem]): centro da etiqueta (âncora no mundo)
+ *   clampado em espaço de tela; G.drawWorldLabel(ctx,texto,x,y,opts)
+ *   desenha a etiqueta já clampada. G.debugCamera(): estado p/ testes.
+ *   Parallax é só decorativo distante (arte); objetos/NPCs/etiquetas
+ *   vivem no mundo e seguem esta transformação.
  * Tudo com guarda: sem GSAP/audio/art/story o jogo abre no menu.
  */
 (function () {
@@ -304,11 +328,18 @@
     set: function (v) { state.maxHp = v; }
   });
 
-  var camera = { x: 0, y: 0 };            // legado (ver cabeçalho)
-  var camOff = { x: 0, y: 0 };            // lookahead suavizado
+  var camera = { x: 0, y: 0 };            // legado: desloca o mundo todo
+  var camOff = { x: 0, y: 0 };            // lookahead (congelado em diálogo/parada)
   var camZoom = { v: 1 };                 // zoom (tweenável)
+  var camFocus = { x: W / 2, y: H / 2 };  // foco fixo do zoom (tweenável)
+  var camSmoothVx = 0, camSmoothVy = 0;   // velocidade filtrada p/ lookahead
+  var camYSettle = 0;                      // assentamento vertical pós-pouso
+  var camWasGround = true;
+  var zoomLeaseT = 0;                      // seg até o zoom voltar a 1 sozinho
   var trauma = 0;                          // shake 0..1 (decai)
   var shakeDur = 0.4;
+  var traumaRate = 0;                      // decaimento (1/seg) do trauma atual
+  var shakeTime = 0;                       // relógio contínuo do ruído de shake
   var hitStopT = 0;                        // ms restantes
   var slowmoState = { factor: 1, t: 0, dur: 0 };
   var flashState = { color: '#ffffff', alpha: 0, peak: 0, t: 0, dur: 0.3 };
@@ -323,8 +354,194 @@
   };
   var qualityMode = 'auto';
   var qualityTier = 'alta';
+  var pendingTier = null; // troca de tier aguardando momento calmo (sem salto)
   var fpsEma = 60, qualityCooldown = 0, lowFpsT = 0, highFpsT = 0;
   function quality() { return QUALITY[qualityTier]; }
+
+  /* ================= câmera (transformação única) =================
+   * tela = foco + lookahead + shake + zoom * R(rot) * (mundo - camera - foco)
+   * Sem overscan: quem cobre as bordas sob lookahead/shake é o fundo
+   * (pintura com camada de trás ampliada na arte) + preenchimento do core.
+   * computeCamState() é a ÚNICA fonte: draw, worldToScreen, screenToWorld
+   * e labelPos leem o mesmo estado, então âncora e desenho nunca divergem. */
+  var camState = { focusX: W / 2, focusY: H / 2, offX: 0, offY: 0,
+    shakeX: 0, shakeY: 0, rot: 0, zoom: 1, legacyX: 0, legacyY: 0 };
+  function noiseHash(i, seed) {
+    var x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453;
+    return (x - Math.floor(x)) * 2 - 1;
+  }
+  /* ruído de valor 1D suave (smoothstep entre nós): função contínua do
+     tempo, velocidade limitada — sem aliasing/jitter em fps variável,
+     ao contrário dos senos de ~90 rad/s de antes. */
+  function smoothNoise(seed, t) {
+    var i = Math.floor(t), f = t - i;
+    var u = f * f * (3 - 2 * f);
+    return lerp(noiseHash(i, seed), noiseHash(i + 1, seed), u);
+  }
+  function computeCamState() {
+    var isMenu = currentId === 'menu';
+    var amp = (REDUCED_MOTION ? 0.35 : 1) * trauma * trauma;
+    camState.focusX = camFocus.x;
+    camState.focusY = camFocus.y;
+    camState.offX = isMenu ? 0 : camOff.x;
+    camState.offY = isMenu ? 0 : camOff.y;
+    camState.shakeX = amp * 13 * smoothNoise(1, shakeTime * 5.5);
+    camState.shakeY = amp * 10 * smoothNoise(2, shakeTime * 4.8);
+    camState.rot = amp * 0.009 * smoothNoise(3, shakeTime * 4.7);
+    camState.zoom = isMenu ? 1 : camZoom.v;
+    camState.legacyX = camera.x || 0;
+    camState.legacyY = camera.y || 0;
+    return camState;
+  }
+  function worldToScreen(x, y) {
+    var c = computeCamState();
+    var dx = x - c.legacyX - c.focusX, dy = y - c.legacyY - c.focusY;
+    var cos = Math.cos(c.rot), sin = Math.sin(c.rot);
+    return {
+      x: c.focusX + c.offX + c.shakeX + c.zoom * (cos * dx - sin * dy),
+      y: c.focusY + c.offY + c.shakeY + c.zoom * (sin * dx + cos * dy)
+    };
+  }
+  function screenToWorld(x, y) {
+    var c = computeCamState();
+    var dx = (x - c.focusX - c.offX - c.shakeX) / c.zoom;
+    var dy = (y - c.focusY - c.offY - c.shakeY) / c.zoom;
+    var cos = Math.cos(c.rot), sin = Math.sin(c.rot);
+    return {
+      x: c.focusX + c.legacyX + (cos * dx + sin * dy),
+      y: c.focusY + c.legacyY + (-sin * dx + cos * dy)
+    };
+  }
+  /* Centro (espaço de tela) p/ uma etiqueta de w×h ancorada no mundo,
+     clampado com margem: nunca corta nas bordas, mesmo com zoom/shake. */
+  function labelPos(x, y, w, h, margin) {
+    var m = margin == null ? 10 : margin;
+    var s = worldToScreen(x, y);
+    var cx = w >= W - 2 * m ? W / 2 : clamp(s.x, m + w / 2, W - m - w / 2);
+    var cy = h >= H - 2 * m ? H / 2 : clamp(s.y, m + h / 2, H - m - h / 2);
+    return { x: cx, y: cy, clampedX: cx !== s.x, clampedY: cy !== s.y };
+  }
+  /* Etiqueta ancorada no mundo, desenhada em espaço de tela clampado.
+     Pode ser chamada dentro do draw da cena (restaura a transformação). */
+  function drawWorldLabel(ctx, text, x, y, opts) {
+    opts = opts || {};
+    var size = opts.size || 15;
+    ctx.save();
+    ctx.setTransform(dprEff || 1, 0, 0, dprEff || 1, 0, 0);
+    ctx.font = (opts.bold === false ? '' : 'bold ') + size + 'px ' +
+      (opts.font || FONT_UI);
+    var w = Math.min(ctx.measureText(String(text)).width + 24, W - 16);
+    var h = opts.h || 26;
+    var pos = labelPos(x, y, w, h, opts.margin);
+    ctx.globalAlpha = opts.alpha == null ? 1 : opts.alpha;
+    ctx.fillStyle = opts.bg || 'rgba(20,16,10,0.82)';
+    roundRect(ctx, pos.x - w / 2, pos.y - h / 2, w, h, h / 2); ctx.fill();
+    ctx.strokeStyle = opts.border || 'rgba(255,217,138,0.45)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, pos.x - w / 2, pos.y - h / 2, w, h, h / 2); ctx.stroke();
+    ctx.fillStyle = opts.color || '#f2e6cc';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(text), pos.x, pos.y + 1);
+    ctx.restore();
+    return pos;
+  }
+  function debugCamera() {
+    var c = computeCamState();
+    return { focusX: c.focusX, focusY: c.focusY, offX: c.offX, offY: c.offY,
+      shakeX: c.shakeX, shakeY: c.shakeY, rot: c.rot, zoom: c.zoom,
+      legacyX: c.legacyX, legacyY: c.legacyY, trauma: trauma,
+      zoomLeaseT: zoomLeaseT, dpr: dprEff, quality: qualityTier,
+      pendingQuality: pendingTier, scene: currentId };
+  }
+  function resetCamera() {
+    killTweensOf(camZoom); killTweensOf(camFocus);
+    camZoom.v = 1;
+    camFocus.x = W / 2; camFocus.y = H / 2;
+    camOff.x = 0; camOff.y = 0;
+    camSmoothVx = 0; camSmoothVy = 0;
+    camYSettle = 0; camWasGround = true;
+    zoomLeaseT = 0;
+    trauma = 0; traumaRate = 0;
+    camera.x = 0; camera.y = 0;
+  }
+  /* Lookahead: só anda com o player em movimento sustentado (deadzone de
+     velocidade filtrada). Em diálogo, travado, parado ou cutscene o
+     deslocamento CONGELA onde está — sem deriva de volta a zero com o
+     jogador parado (o defeito antigo: alvo 0 no diálogo = câmera andando
+     ~11px sozinha). Inversão atravessa a deadzone e o limite de
+     velocidade, sem balanço nem overshoot (passo sempre em direção ao
+     alvo, nunca além dele). */
+  function updateCamera(dt) {
+    if (dt <= 0) return; // hitStop: câmera congela junto com o mundo
+    var kVel = 1 - Math.exp(-dt / 0.16);
+    camSmoothVx += (player.vx - camSmoothVx) * kVel;
+    camSmoothVy += (player.vy - camSmoothVy) * kVel;
+    if (camWasGround && !player.onGround) camYSettle = 0;
+    if (!camWasGround && player.onGround) camYSettle = 0.4;
+    camWasGround = player.onGround;
+    var frozen = !current || current.noPlayer || currentId === 'menu' ||
+      dialogueActive() || playerLockedNow() || dead ||
+      chapterCardState.active || transition.phase !== 'idle';
+    if (frozen) return;
+    /* catraca (ratchet): na direção do movimento o alvo só avança, nunca
+       recua quando a velocidade cai na desaceleração — senão a câmera
+       derivava de volta ao parar. Só inverte com movimento contrário
+       sustentado além da deadzone. */
+    var targetX = camOff.x; // deadzone/parada: mantém (sem deriva)
+    if (camSmoothVx > 45) {
+      targetX = Math.max(camOff.x, clamp(camSmoothVx * 0.032, 0, 8));
+    } else if (camSmoothVx < -45) {
+      targetX = Math.min(camOff.x, clamp(camSmoothVx * 0.032, -8, 0));
+    }
+    var targetY = camOff.y;
+    if (!player.onGround && camSmoothVy > 110) {
+      targetY = Math.max(camOff.y, clamp(camSmoothVy * 0.008, 0, 5));
+    } else if (!player.onGround && camSmoothVy < -110) {
+      targetY = Math.min(camOff.y, clamp(camSmoothVy * 0.008, -4, 0));
+    } else if (player.onGround && camYSettle > 0) {
+      camYSettle -= dt;
+      targetY = 0; // assentamento curto do pouso, não deriva em parada
+    }
+    var k = 1 - Math.exp(-dt * 4);
+    var stepX = clamp((targetX - camOff.x) * k, -30 * dt, 30 * dt);
+    var stepY = clamp((targetY - camOff.y) * k, -22 * dt, 22 * dt);
+    if (Math.abs(stepX) > Math.abs(targetX - camOff.x)) stepX = targetX - camOff.x;
+    if (Math.abs(stepY) > Math.abs(targetY - camOff.y)) stepY = targetY - camOff.y;
+    camOff.x += stepX;
+    camOff.y += stepY;
+  }
+  /* Zoom com foco estável e retorno garantido (lease). Com x,y é pulso
+     (volta sozinho após dur+hold); sem foco, lease longo de segurança. */
+  function cameraZoom(alvo, dur, x, y, opts) {
+    if (x && typeof x === 'object') { opts = x; x = null; y = null; }
+    opts = opts || {};
+    var target = clamp(alvo == null ? 1 : alvo, 0.8, 1.6);
+    var d = dur == null ? 0.9 : Math.max(0.05, dur);
+    var fx, fy;
+    if (typeof x === 'number') {
+      fx = clamp(x, 120, W - 120);
+      fy = clamp(typeof y === 'number' ? y : H / 2, 90, H - 90);
+    } else if (target !== 1 && current && !current.noPlayer &&
+               currentId !== 'menu') {
+      fx = clamp(player.x, 180, W - 180);       // capturado agora, fixo depois
+      fy = clamp(player.y - 60, 150, H - 120);
+    } else { fx = W / 2; fy = H / 2; }
+    killTweensOf(camZoom); killTweensOf(camFocus);
+    tween(camZoom, { v: target, dur: d, ease: 'inOut' });
+    tween(camFocus, { x: fx, y: fy, dur: d, ease: 'inOut' });
+    if (target === 1) zoomLeaseT = 0;
+    else if (opts.pulse || typeof x === 'number') {
+      zoomLeaseT = d + (opts.hold == null ? 0.18 : opts.hold);
+    } else {
+      zoomLeaseT = opts.hold != null ? d + opts.hold
+        : (opts.lease == null ? 20 : opts.lease);
+    }
+  }
+  function updateZoomLease(realDt) {
+    if (zoomLeaseT <= 0) return;
+    zoomLeaseT -= realDt;
+    if (zoomLeaseT <= 0) cameraZoom(1, 0.7);
+  }
 
   /* ================= save / load ================= */
   function save() {
@@ -411,6 +628,13 @@
   }
   function has(name) { return !!state.flags[name]; }
   var objectiveAnim = { slide: 1 }; // 0 = fora da tela (acima), 1 = no lugar
+  var objectiveTarget = null; // {x,y,label} no mundo ou null
+  function setObjectiveTarget(x, y, label) {
+    if (x == null) { objectiveTarget = null; return; }
+    if (typeof x === 'object') {
+      objectiveTarget = { x: x.x, y: x.y, label: x.label || '' };
+    } else objectiveTarget = { x: x, y: y, label: label || '' };
+  }
   function setObjective(text) {
     var changed = state.objective !== (text || '');
     state.objective = text || '';
@@ -475,8 +699,11 @@
     transition.t = 0;
     transition.dur = opts.dur || (transition.type === 'fade' ? 0.35 : 0.55);
     transition.color = opts.color || '#02030a';
-    transition.x = typeof opts.x === 'number' ? opts.x : player.x;
-    transition.y = typeof opts.y === 'number' ? opts.y : player.y - 50;
+    var irisC = worldToScreen(
+      typeof opts.x === 'number' ? opts.x : player.x,
+      typeof opts.y === 'number' ? opts.y : player.y - 50);
+    transition.x = irisC.x;
+    transition.y = irisC.y;
     transition.cb = cb || null;
   }
   function fade(cb, durOrOpts) {
@@ -558,7 +785,7 @@
 
   /* ================= diálogo ================= */
   var dialogue = {
-    queue: [], current: null, chars: 0, onDone: null,
+    queue: [], current: null, chars: 0, onDone: null, onLine: null,
     boxT: 0,       // entrada da caixa 0..1
     nameT: 0,      // pop da etiqueta do nome
     blipAt: 0,     // próximo caractere que faz blip
@@ -570,20 +797,23 @@
     if (typeof lines === 'string') lines = [lines];
     return lines.map(function (l) {
       if (typeof l === 'string') return { who: '', text: l };
-      return { who: l.who || l.name || '', text: String(l.text == null ? '' : l.text) };
+      return { who: l.who || l.name || '', text: String(l.text == null ? '' : l.text),
+        portrait: l.portrait || null, mood: l.mood || null };
     }).filter(function (l) { return l.text.length > 0; });
   }
-  function say(lines, onDone) {
+  function say(lines, onDone, opts) {
     var norm = normalizeLines(lines);
     if (!norm.length) { if (onDone) onDone(); return; }
     if (dialogue.current || dialogue.queue.length) {
       dialogue.queue = dialogue.queue.concat(norm);
       var prev = dialogue.onDone;
       dialogue.onDone = function () { if (prev) prev(); if (onDone) onDone(); };
+      if (opts && opts.onLine && !dialogue.onLine) dialogue.onLine = opts.onLine;
       return;
     }
     dialogue.queue = norm;
     dialogue.onDone = onDone || null;
+    dialogue.onLine = (opts && opts.onLine) || null;
     dialogue.boxT = 0;
     tween(dialogue, { boxT: 1, dur: 0.45, ease: 'outBack' });
     nextLine();
@@ -597,8 +827,13 @@
     if (dialogue.current) {
       dialogue.nameT = 0;
       tween(dialogue, { nameT: 1, dur: 0.35, ease: 'outBack' });
+      if (dialogue.onLine) {
+        try { dialogue.onLine(dialogue.current); } catch (e) { /* ok */ }
+      }
     } else {
-      if (prevLine) dialogue.exit = { who: prevLine.who, text: prevLine.text, t: 0 };
+      dialogue.onLine = null;
+      if (prevLine) dialogue.exit = { who: prevLine.who, text: prevLine.text,
+        portrait: prevLine.portrait, mood: prevLine.mood, t: 0 };
       var cb = dialogue.onDone;
       dialogue.onDone = null;
       if (cb) { try { cb(); } catch (e) { console.error('[Eldoria] say onDone:', e); } }
@@ -663,7 +898,18 @@
     if (/chamador|voz|mãe\?|tomás\?|elian\?/i.test(who || '')) return '#b48cf2';
     return '#f3e9c8';
   }
-  function drawDialogueBox(ctx, who, shownText, alpha, slideY, fullText) {
+  function portraitIdOf(who, explicit) {
+    if (explicit) return explicit;
+    var w = String(who || '').toLowerCase();
+    if (/chamador|voz/.test(w)) return 'chamador';
+    if (/marta/.test(w)) return 'marta';
+    if (/tom[aá]s|av[oô]/.test(w)) return 'tomas';
+    if (/l[uú]cia/.test(w)) return 'lucia';
+    if (/piu/.test(w)) return 'piu';
+    if (/elian/.test(w)) return 'elian';
+    return null;
+  }
+  function drawDialogueBox(ctx, who, shownText, alpha, slideY, fullText, line) {
     var hasPortrait = who && who !== 'Narrador';
     ctx.font = '21px ' + FONT_SERIF;
     var textW = hasPortrait ? 640 : 716;
@@ -690,9 +936,32 @@
 
     var textX = boxX + 34;
     if (hasPortrait) {
-      var px = boxX + 52, py = boxY + boxH / 2, pr = 30;
+      var px = boxX + 54, py = boxY + boxH / 2, pr = 32;
       var col = speakerColor(who);
       var pop = 0.6 + 0.4 * dialogue.nameT;
+      /* retrato POR LINHA: quem fala agora (dialogue.current.who), recortado
+         do sprite pela arte; inicial só como reserva sem Art/sem retrato */
+      var pid = portraitIdOf(who, line && line.portrait);
+      var drewPortrait = false;
+      if (pid && window.Art && typeof window.Art.drawPortrait === 'function') {
+        try {
+          ctx.save();
+          ctx.translate(px, py); ctx.scale(pop, pop); ctx.translate(-px, -py);
+          var talkingNow = fullText != null && shownText.length < fullText.length;
+          window.Art.drawPortrait(ctx, pid, px, py, pr * 2, uiTime, {
+            talking: talkingNow, look: 0.35,
+            mood: (line && line.mood) || (pid === 'chamador' ? 'medo'
+              : pid === 'elian' ? 'neutro' : 'feliz')
+          });
+          ctx.restore();
+          ctx.save();
+          ctx.strokeStyle = col; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+          drewPortrait = true;
+        } catch (e) { drewPortrait = false; }
+      }
+      if (!drewPortrait) {
       ctx.save();
       ctx.translate(px, py); ctx.scale(pop, pop);
       var pg = ctx.createRadialGradient(-8, -10, 4, 0, 0, pr);
@@ -710,6 +979,7 @@
       var initial = /chamador|voz/i.test(who) ? '?' : who.replace(/^(Vô|Dona)\s+/, '').charAt(0);
       ctx.fillText(initial, 0, 1);
       ctx.restore();
+      }
       textX = boxX + 104;
     }
     if (who) {
@@ -748,10 +1018,11 @@
       var shown = dialogue.current.text.slice(0, Math.floor(dialogue.chars));
       var slide = (1 - dialogue.boxT) * 34;
       drawDialogueBox(ctx, dialogue.current.who, shown,
-        clamp(dialogue.boxT * 1.8, 0, 1), slide, dialogue.current.text);
+        clamp(dialogue.boxT * 1.8, 0, 1), slide, dialogue.current.text,
+        dialogue.current);
     } else if (dialogue.exit) {
       var e = dialogue.exit;
-      drawDialogueBox(ctx, e.who, e.text, 1 - e.t, e.t * 22, null);
+      drawDialogueBox(ctx, e.who, e.text, 1 - e.t, e.t * 22, null, e);
     }
   }
 
@@ -1184,6 +1455,10 @@
   function fxShake(forca, dur) {
     trauma = clamp(trauma + (forca == null ? 0.35 : forca), 0, 1);
     shakeDur = dur || 0.45;
+    /* um shake curto novo não encurta o decaimento de um trauma maior:
+       vale a taxa mais lenta entre o atual e o novo */
+    var rate = 1 / Math.max(0.05, shakeDur);
+    traumaRate = traumaRate > 0 ? Math.min(traumaRate, rate) : rate;
   }
   var fx = {
     burst: burst,
@@ -1203,10 +1478,7 @@
     },
     light: addLight,
     transition: function (tipo, cb, opts) { startTransition(tipo, cb, opts); },
-    cameraZoom: function (alvo, dur) {
-      tween(camZoom, { v: clamp(alvo || 1, 0.8, 1.6),
-        dur: dur == null ? 0.9 : dur, ease: 'inOut' });
-    },
+    cameraZoom: cameraZoom,
     letterbox: function (on, altura) {
       letterbox.manual = on == null ? null : (on ? (altura || 44) : 0);
     },
@@ -1223,7 +1495,9 @@
     tween: tween,
     setQuality: function (q) {
       qualityMode = q || 'auto';
-      if (QUALITY[q]) { qualityTier = q; applyDpr(); }
+      /* nem manual troca tier/DPR em movimento/diálogo (salto visual):
+         fica pendente e aplica no primeiro momento calmo ou no goto */
+      if (QUALITY[q]) requestTier(q);
     }
   };
   Object.defineProperty(fx, 'quality', { get: function () { return qualityTier; } });
@@ -1236,10 +1510,8 @@
     ghosts.length = 0;
     letterbox.manual = (scene && typeof scene.letterbox === 'number')
       ? scene.letterbox : null;
-    killTweensOf(camZoom);
-    camZoom.v = 1;
-    camOff.x = 0; camOff.y = 0;
-    trauma = 0;
+    resetCamera();
+    if (pendingTier) applyTier(pendingTier); // troca de cena cobre o salto
     hitStopT = 0;
     slowmoState.factor = 1; slowmoState.t = 0; slowmoState.dur = 0;
     if (!gradeOverride) {
@@ -1274,6 +1546,7 @@
     paused = false;
     if (!opts.keepDialogue) {
       dialogue.queue.length = 0; dialogue.current = null; dialogue.onDone = null;
+      dialogue.onLine = null; objectiveTarget = null;
       dialogue.exit = null;
     }
     Game.playerLocked = false;
@@ -1515,14 +1788,14 @@
   function drawGhosts(ctx) {
     for (var i = 0; i < ghosts.length; i++) {
       var g = ghosts[i];
-      drawBoyAt(ctx, g.x - camera.x, g.y - camera.y, g.dir, g.frame, g.anim,
+      drawBoyAt(ctx, g.x, g.y, g.dir, g.frame, g.anim,
         0.16 * (g.life / 0.26), 0, false);
     }
   }
   function drawPlayer(ctx, opts) {
     opts = opts || {};
-    var x = (typeof opts.x === 'number' ? opts.x : player.x) - camera.x;
-    var y = (typeof opts.y === 'number' ? opts.y : player.y) - camera.y;
+    var x = typeof opts.x === 'number' ? opts.x : player.x;
+    var y = typeof opts.y === 'number' ? opts.y : player.y;
     var lantern = !!opts.lantern;
     var breathe = player.anim === 'idle' && player.onGround
       ? Math.sin(time * 2.1) * 0.014 : 0;
@@ -1660,6 +1933,68 @@
       shown = shown.slice(0, -2).trim() + '…';
     }
     ctx.fillText(shown, W / 2, y + 17);
+    ctx.restore();
+  }
+  /* Marcador de objetivo (v3 item 7): losango discreto + seta na direção
+     do alvo quando ele está longe/fora de tela; some quando perto (a
+     etiqueta de interação assume), em diálogo, menu ou cartela. Não
+     trava exploração nem polui o HUD: alfa baixo, sem texto por padrão
+     (rótulo curto só quando o alvo está fora de tela). */
+  function drawObjectiveMarker(ctx) {
+    if (currentId === 'menu' || dialogueActive() || dead) return;
+    if (current && current.hideObjective) return;
+    if (chapterCardState && chapterCardState.active) return;
+    var tgt = null;
+    try {
+      if (current && typeof current.objectiveTarget === 'function')
+        tgt = current.objectiveTarget(Game);
+    } catch (e) { tgt = null; }
+    if (!tgt) tgt = objectiveTarget;
+    if (!tgt || !isFinite(tgt.x)) return;
+    var ty = tgt.y == null ? (current && current.groundY || 468) - 120 : tgt.y;
+    var s = worldToScreen(tgt.x, ty);
+    var px = player ? player.x : W / 2, py = player ? player.y - 90 : H / 2;
+    var dist = Math.hypot(tgt.x - px, ty - py);
+    var off = s.x < 30 || s.x > W - 30 || s.y < 60 || s.y > H - 40;
+    if (!off && dist < 170) return; // perto: marcador de interação basta
+    var mx = clamp(s.x, 40, W - 40), my = clamp(s.y, 84 + letterbox.h, H - 64);
+    var ps = worldToScreen(px, py);
+    var ang = Math.atan2(s.y - ps.y, s.x - ps.x);
+    var pulse = REDUCED_MOTION ? 0.5 : 0.5 + 0.5 * Math.sin(uiTime * 3.4);
+    var alpha = (off ? 0.92 : 0.55 + 0.3 * clamp((dist - 170) / 320, 0, 1));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(mx, my + (REDUCED_MOTION ? 0 : Math.sin(uiTime * 2.6) * 3));
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 8;
+    ctx.fillStyle = 'rgba(14,16,40,0.78)';
+    ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(232,201,138,' + (0.55 + pulse * 0.4) + ')';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.stroke();
+    // losango (✦ do objetivo) + seta apontando o alvo
+    ctx.fillStyle = '#f2c96b';
+    ctx.save(); ctx.rotate(Math.PI / 4);
+    var r = 4.6 + pulse * 1.1; ctx.fillRect(-r / 1.4, -r / 1.4, r * 1.42, r * 1.42);
+    ctx.restore();
+    ctx.save(); ctx.rotate(ang); ctx.translate(21, 0);
+    ctx.fillStyle = 'rgba(242,201,107,' + (0.65 + pulse * 0.35) + ')';
+    ctx.beginPath();
+    ctx.moveTo(7, 0); ctx.lineTo(-4, -5.5); ctx.lineTo(-1.5, 0); ctx.lineTo(-4, 5.5);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    if (off && tgt.label) {
+      ctx.font = 'bold 12px ' + FONT_UI;
+      var lw = ctx.measureText(tgt.label).width + 18;
+      var lx = clamp(mx - lw / 2, 8, W - lw - 8), ly = my + 20;
+      if (ly > H - 44) ly = my - 44;
+      ctx.fillStyle = 'rgba(14,16,40,0.82)';
+      roundRect(ctx, lx, ly, lw, 22, 11); ctx.fill();
+      ctx.strokeStyle = 'rgba(232,201,138,0.4)'; ctx.lineWidth = 1;
+      roundRect(ctx, lx, ly, lw, 22, 11); ctx.stroke();
+      ctx.fillStyle = '#f3e9c8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(tgt.label, lx + lw / 2, ly + 11.5);
+    }
     ctx.restore();
   }
   function updateHpHud(dt) {
@@ -2298,7 +2633,9 @@
     register: register,
     goto: goto,
     say: say,
+    dialogue: dialogue,
     setObjective: setObjective,
+    setObjectiveTarget: setObjectiveTarget,
     setChapter: setChapter,
     flag: flag,
     has: has,
@@ -2319,6 +2656,11 @@
     shake: shake,
     chapterCard: chapterCard,
     drawPlayer: drawPlayer,
+    worldToScreen: worldToScreen,
+    screenToWorld: screenToWorld,
+    labelPos: labelPos,
+    drawWorldLabel: drawWorldLabel,
+    debugCamera: debugCamera,
     sfx: sfx,
     music: playMusic,
     startAudio: startAudio
@@ -2334,35 +2676,74 @@
   var canvas = null, ctx = null, lastTs = 0, running = false;
   var dprEff = 1;
 
+  /* DPR quantizado em passos de 0,25: resize/zoom/orientação que não muda
+     o passo não toca no backing store (redimensionar canvas.width limpa e
+     pode piscar). A transformação lógica 960×540 nunca muda com resize —
+     só a nitidez — então não há salto de câmera. */
   function applyDpr() {
-    if (!canvas) return;
+    if (!canvas) return false;
     var deviceDpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-    dprEff = clamp(Math.min(deviceDpr, quality().dpr), 1, 2);
-    var bw = Math.round(W * dprEff), bh = Math.round(H * dprEff);
+    var target = clamp(Math.min(deviceDpr, quality().dpr), 1, 2);
+    target = Math.round(target * 4) / 4;
+    var bw = Math.round(W * target), bh = Math.round(H * target);
+    dprEff = target;
     if (canvas.width !== bw || canvas.height !== bh) {
       canvas.width = bw;
       canvas.height = bh;
+      return true;
     }
+    return false;
+  }
+  var dprRafPending = false;
+  function scheduleDpr() {
+    if (dprRafPending || typeof requestAnimationFrame === 'undefined') {
+      applyDpr();
+      return;
+    }
+    dprRafPending = true;
+    requestAnimationFrame(function () {
+      dprRafPending = false;
+      applyDpr();
+    });
+  }
+  /* Troca de tier muda DPR/partículas: nunca em movimento nem em diálogo
+     (salto de nitidez no meio da ação). Fica pendente até acalmar/goto. */
+  function calmForQuality() {
+    return currentId === 'menu' ||
+      (!dialogueActive() && !player.moving && Math.abs(player.vx) < 20 &&
+       !chapterCardState.active && transition.phase === 'idle' && !dead);
+  }
+  function applyTier(tier) {
+    qualityTier = tier;
+    pendingTier = null;
+    qualityCooldown = 4;
+    applyDpr();
+  }
+  function requestTier(tier) {
+    if (!QUALITY[tier] || tier === qualityTier) { pendingTier = null; return; }
+    if (calmForQuality()) applyTier(tier);
+    else pendingTier = tier;
   }
   function updateQuality(realDt) {
-    if (realDt > 0) {
-      var fps = 1 / Math.max(realDt, 0.001);
-      fpsEma = lerp(fpsEma, fps, 0.04);
+    /* dt gigante (aba oculta, hitch) não entra na média: não derruba o
+       tier por um soluço isolado. EMA por tempo, não por frame. */
+    if (realDt > 0 && realDt <= 0.1) {
+      var fps = Math.min(240, 1 / realDt);
+      fpsEma = lerp(fpsEma, fps, 1 - Math.exp(-realDt / 0.5));
     }
+    if (pendingTier && calmForQuality()) applyTier(pendingTier);
     if (qualityMode !== 'auto') return;
     qualityCooldown -= realDt;
     if (fpsEma < 45) { lowFpsT += realDt; highFpsT = 0; }
     else if (fpsEma > 57) { highFpsT += realDt; lowFpsT = 0; }
     else { lowFpsT = 0; highFpsT = 0; }
-    if (qualityCooldown > 0) return;
+    if (qualityCooldown > 0 || pendingTier) return;
     if (lowFpsT > 2 && qualityTier !== 'baixa') {
-      qualityTier = qualityTier === 'alta' ? 'media' : 'baixa';
-      lowFpsT = 0; qualityCooldown = 4;
-      applyDpr();
+      lowFpsT = 0;
+      requestTier(qualityTier === 'alta' ? 'media' : 'baixa');
     } else if (highFpsT > 7 && qualityTier !== 'alta') {
-      qualityTier = qualityTier === 'baixa' ? 'media' : 'alta';
-      highFpsT = 0; qualityCooldown = 4;
-      applyDpr();
+      highFpsT = 0;
+      requestTier(qualityTier === 'baixa' ? 'media' : 'alta');
     }
   }
   function worldTimeScale(realDt) {
@@ -2389,7 +2770,12 @@
     if (objectiveBannerT > 0) objectiveBannerT = Math.max(0, objectiveBannerT - realDt);
     if (hurtFlash > 0) hurtFlash = Math.max(0, hurtFlash - realDt);
     if (flashState.t < flashState.dur) flashState.t += realDt;
-    if (trauma > 0) trauma = Math.max(0, trauma - realDt / shakeDur);
+    shakeTime += realDt;
+    if (trauma > 0) {
+      trauma = Math.max(0, trauma - realDt * (traumaRate || 1 / shakeDur));
+      if (trauma === 0) traumaRate = 0;
+    }
+    updateZoomLease(realDt); // retorno do zoom mesmo com cena/diálogo travados
     letterbox.h = lerp(letterbox.h, letterboxTarget(),
       1 - Math.pow(0.001, realDt));
     if (Math.abs(letterbox.h - letterboxTarget()) < 0.4) letterbox.h = letterboxTarget();
@@ -2438,15 +2824,7 @@
     Game.time = time;
     updateDialogue(realDt);
     updatePlayer(dt);
-    // lookahead da câmera: olha p/ onde o player vai, suavizado
-    var lookTarget = { x: 0, y: 0 };
-    if (current && !current.noPlayer && !dialogueActive()) {
-      lookTarget.x = clamp(player.vx * 0.045, -11, 11);
-      lookTarget.y = clamp(player.vy * 0.012, -6, 7);
-    }
-    var camK = 1 - Math.pow(0.002, dt);
-    camOff.x = lerp(camOff.x, lookTarget.x, camK);
-    camOff.y = lerp(camOff.y, lookTarget.y, camK);
+    updateCamera(dt); // lookahead c/ deadzone/hold (ver seção câmera)
     updateAmbient(dt);
     updateParticles(dt);
     if (current && typeof current.update === 'function') {
@@ -2461,28 +2839,22 @@
     ctx.setTransform(dprEff, 0, 0, dprEff, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#060a18';
+    /* preenchimento das bordas sob lookahead/shake: tom escuro da grade
+       da cena (a pintura cobre com a camada de trás ampliada; fundos
+       procedurais encostam neste tom sem faixa clara) */
+    ctx.fillStyle = 'rgb(' + ((gradeCur.r * 0.16) | 0) + ',' +
+      ((gradeCur.g * 0.16) | 0) + ',' + ((gradeCur.b * 0.20) | 0) + ')';
     ctx.fillRect(0, 0, W, H);
 
-    // camada do mundo: shake (trauma) + lookahead + zoom c/ overscan
-    var shakeAmp = (REDUCED_MOTION ? 0.4 : 1) * trauma * trauma * 17;
-    var shakeX = shakeAmp * (Math.sin(uiTime * 91.7) * 0.7 + Math.sin(uiTime * 47.3) * 0.3);
-    var shakeY = shakeAmp * (Math.cos(uiTime * 83.1) * 0.7 + Math.sin(uiTime * 59.9) * 0.3);
-    var isMenu = currentId === 'menu';
-    var zoom = isMenu ? 1 : camZoom.v;
-    var overscan = isMenu ? 1 : 1.025; // cobre as bordas do lookahead
-    var focalX = W / 2, focalY = H / 2;
-    if (zoom > 1.001 && current && !current.noPlayer) {
-      var blend = clamp((zoom - 1) / 0.3, 0, 1);
-      focalX = lerp(W / 2, clamp(player.x, 200, W - 200), blend);
-      focalY = lerp(H / 2, clamp(player.y - 60, 150, H - 120), blend);
-    }
+    /* camada do mundo: transformação ÚNICA (ver cabeçalho), sem overscan.
+       tela = foco + lookahead + shake + zoom*R(rot)*(mundo - camera - foco) */
+    var cam = computeCamState();
     ctx.save();
-    ctx.translate(focalX + (isMenu ? 0 : camOff.x) + shakeX,
-                  focalY + (isMenu ? 0 : camOff.y) + shakeY);
-    ctx.scale(zoom * overscan, zoom * overscan);
-    if (trauma > 0.01) ctx.rotate(trauma * trauma * 0.012 * Math.sin(uiTime * 71));
-    ctx.translate(-focalX, -focalY);
+    ctx.translate(cam.focusX + cam.offX + cam.shakeX,
+                  cam.focusY + cam.offY + cam.shakeY);
+    if (cam.rot) ctx.rotate(cam.rot);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.focusX - cam.legacyX, -cam.focusY - cam.legacyY);
     if (current && typeof current.draw === 'function') {
       try { current.draw(Game, ctx, W, H); }
       catch (e) { console.error('[Eldoria] draw ' + currentId + ':', e); }
@@ -2509,6 +2881,7 @@
     ctx.globalCompositeOperation = 'source-over';
     drawPost(ctx);
     drawObjective(ctx);
+    drawObjectiveMarker(ctx);
     drawHp(ctx);
     drawDialogue(ctx);
     drawToasts(ctx);
@@ -2575,10 +2948,33 @@
           (window.devicePixelRatio || 1) > 2) qualityTier = 'media';
     } catch (e) { /* ok */ }
     applyDpr();
-    window.addEventListener('resize', applyDpr);
+    /* resize/orientação/fullscreen/visualViewport: só reagenda a checagem
+       de DPR (quantizada, via rAF). A transformação lógica não muda, o
+       ponteiro usa getBoundingClientRect a cada evento — sem salto. */
+    window.addEventListener('resize', scheduleDpr);
     window.addEventListener('orientationchange', function () {
-      setTimeout(applyDpr, 120);
+      scheduleDpr();
+      setTimeout(scheduleDpr, 150);
+      setTimeout(scheduleDpr, 400);
     });
+    document.addEventListener('fullscreenchange', scheduleDpr);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) scheduleDpr();
+    });
+    if (window.visualViewport &&
+        typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', scheduleDpr);
+    }
+    /* troca de monitor/zoom do navegador muda o DPR sem resize: vigia */
+    (function watchDpr() {
+      try {
+        var mq = window.matchMedia('(resolution: ' +
+          (window.devicePixelRatio || 1) + 'dppx)');
+        var onChange = function () { scheduleDpr(); watchDpr(); };
+        if (mq.addEventListener) mq.addEventListener('change', onChange, { once: true });
+        else if (mq.addListener) mq.addListener(onChange);
+      } catch (e) { /* sem vigia, resize cobre o comum */ }
+    })();
 
     window.addEventListener('keydown', function (ev) {
       var names = KEYMAP[ev.code];

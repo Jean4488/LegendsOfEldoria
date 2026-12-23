@@ -127,12 +127,15 @@
     ringFx(x, y, '255,217,138', 66, 0.65);
     fxCall(G, 'burst', [x, y, { count: n || 18, color: colors && colors[0] }]);
   }
+  /* Shake/zoom SÓ do core (câmera única): o shake local antigo somava com
+     o do core, usava Math.random por frame (jitter) e movia o cenário sem
+     mover marcador/player — tudo escorregava. zoomPulse com x,y é pulso
+     do core: foco fixo e retorno a 1 garantido pelo lease, mesmo se a
+     cena travar em diálogo. */
   function shakeScene(G, scene, amp, dur) {
-    if (scene) { scene.shakeAmp = amp || 6; scene.shakeT = dur || 0.35; scene.shakeDur = dur || 0.35; }
     fxCall(G, 'shake', [clamp((amp || 6) / 14, 0.08, 0.65), dur || 0.35]);
   }
   function zoomPulse(G, scene, x, y, amt) {
-    if (scene) scene.zoomFx = { x: x, y: y, amt: amt || 0.04, t: 0, dur: 0.75 };
     fxCall(G, 'cameraZoom', [1 + (amt || 0.04), 0.6, x, y]);
   }
   function squashKick(G, v) {
@@ -355,7 +358,19 @@
     ctx.stroke();
     ctx.restore();
   }
-  function drawVillager(ctx, x, y, t, phase, color) {
+  /* v3 (frente arte): moradores articulados de Art.drawVillager; o desenho
+   * chapado abaixo vira só reserva se a arte não carregar. */
+  function drawVillager(ctx, x, y, t, phase, color, frozen) {
+    try {
+      if (window.Art && window.Art.drawVillager) {
+        window.Art.drawVillager(ctx, x, y, x < 480 ? 1 : -1, t, {
+          variant: phase < 1.5 ? 'homem' : 'mulher',
+          color: color, phase: phase, frozen: !!frozen,
+          id: 'largo-' + Math.round(x)
+        });
+        return;
+      }
+    } catch (e) { /* cai na reserva */ }
     var bob = Math.sin(t * 1.9 + phase) * 1.6;
     ctx.save(); ctx.translate(x, y); ctx.globalAlpha = 0.92;
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -481,6 +496,10 @@
     return null;
   }
   function drawPortraitMedallion(ctx, scene) {
+    /* v3 integração: o core desenha o retrato POR LINHA dentro da caixa
+       (dialogue.current.who); este medalhão externo só entra se o core
+       não expuser dialogue (reserva), p/ não duplicar retrato. */
+    if (window.Game && window.Game.dialogue) return;
     if (portraitBroken || !scene.busy || !scene.talkWho) return;
     if (!(window.Art && typeof window.Art.drawPortrait === 'function')) return;
     var u = easeOutBack(clamp((scene.sayT || 0) / 0.45, 0, 1));
@@ -567,7 +586,10 @@
       if (p.onDone) p.onDone();
     };
     try {
-      if (G.say) G.say(p.lines, done);
+      if (G.say) G.say(p.lines, done, { onLine: function (line) {
+        var id = portraitId(line && line.who);
+        if (id) scene.talkWho = id;
+      } });
       else done();
     } catch (e) { done(); }
   }
@@ -1155,12 +1177,23 @@
     if (label) {
       ctx.font = '15px Georgia, serif';
       var w = ctx.measureText(label).width + 24;
+      /* centro clampado na tela (core) e de volta ao mundo: a etiqueta
+         não corta na borda mesmo com lookahead/zoom/shake */
+      var lx = x, ly = y + bob - 35;
+      try {
+        var Gc = window.Game;
+        if (Gc && Gc.labelPos && Gc.screenToWorld) {
+          var pos = Gc.labelPos(x, ly, w, 25, 10);
+          var wp = Gc.screenToWorld(pos.x, pos.y);
+          lx = wp.x; ly = wp.y;
+        }
+      } catch (e) {}
       ctx.fillStyle = 'rgba(20,16,10,0.80)';
-      rr(ctx, x - w / 2, y + bob - 48, w, 25, 12); ctx.fill();
+      rr(ctx, lx - w / 2, ly - 13, w, 25, 12); ctx.fill();
       ctx.strokeStyle = 'rgba(255,217,138,0.45)'; ctx.lineWidth = 1.2;
-      rr(ctx, x - w / 2, y + bob - 48, w, 25, 12); ctx.stroke();
+      rr(ctx, lx - w / 2, ly - 13, w, 25, 12); ctx.stroke();
       ctx.fillStyle = '#f2e6cc';
-      ctx.fillText(label, x, y + bob - 35);
+      ctx.fillText(label, lx, ly);
     }
     ctx.restore();
   }
@@ -1203,14 +1236,7 @@
         pumpSay(G, scene, dt);
         updateFx(dt);
         for (var hk in scene.hop) scene.hop[hk].t += dt;
-        if (scene.shakeT > 0) scene.shakeT -= dt;
-        if (scene.zoomFx) {
-          scene.zoomFx.t += dt;
-          if (scene.zoomFx.t > scene.zoomFx.dur) {
-            scene.zoomFx = null;
-            fxCall(G, 'cameraZoom', [1, 0.55]);
-          }
-        }
+        /* shake/zoom são do core; nada local p/ atualizar aqui */
         var ed = edges(G, scene);
         /* juice do Elian: poeira nos passos, squash no pulo/pouso */
         if (G.player) {
@@ -1268,17 +1294,6 @@
       },
       draw: function (G, ctx, w, h) {
         ctx.save();
-        if (scene.shakeT > 0) {
-          var sa = (scene.shakeAmp || 6) * clamp(scene.shakeT / (scene.shakeDur || 0.35), 0, 1);
-          ctx.translate((Math.random() * 2 - 1) * sa, (Math.random() * 2 - 1) * sa);
-        }
-        if (scene.zoomFx) {
-          var zu = Math.sin(clamp(scene.zoomFx.t / scene.zoomFx.dur, 0, 1) * Math.PI);
-          var zs = 1 + scene.zoomFx.amt * zu;
-          ctx.translate(scene.zoomFx.x, scene.zoomFx.y);
-          ctx.scale(zs, zs);
-          ctx.translate(-scene.zoomFx.x, -scene.zoomFx.y);
-        }
         cfg.draw(G, scene, ctx);
         ctx.restore();
         if (cfg.lights) {
@@ -1299,7 +1314,8 @@
         if (cfg.drawOverlay) cfg.drawOverlay(G, scene, ctx);
         drawFlash(ctx);
       },
-      points: cfg.points
+      points: cfg.points,
+      objectiveTarget: cfg.objectiveTarget || null
     };
     function nearestPoint(G, sc) {
       if (!G.player || !cfg.points) return null;
@@ -1482,10 +1498,6 @@
       var fx = PANEL_FX[this.panel];
       ctx.fillStyle = '#070a16'; ctx.fillRect(0, 0, W, H);
       ctx.save();
-      if (this.shakeT > 0) {
-        var sa = (this.shakeAmp || 6) * clamp(this.shakeT / (this.shakeDur || 0.4), 0, 1);
-        ctx.translate((Math.random() * 2 - 1) * sa, (Math.random() * 2 - 1) * sa);
-      }
       /* crossfade entre painéis, cada um no seu Ken Burns */
       if (this.prevPanel >= 0 && this.fadeT < 1)
         drawPanelKB(ctx, this.prevPanel, 1, 1);
@@ -1753,6 +1765,10 @@
   var quarto = exploreScene({
     spawn: 200,
     ambient: 'limiar',
+    objectiveTarget: function (G) {
+      return !has(G, 'c1_piu') ? { x: 716, y: 300, label: 'Janela — o Piu' }
+        : { x: 892, y: 340, label: 'Porta para a sala' };
+    },
     onEnter: function (G, scene) {
       music(null); /* Limiar: silêncio abafado */
       scene.trovaoRock = 0;
@@ -1853,6 +1869,11 @@
   var salaLimiar = exploreScene({
     spawn: 96,
     ambient: 'limiar',
+    objectiveTarget: function (G) {
+      if (!has(G, 'c1_fagulha')) return { x: 300, y: 320, label: 'Lareira' };
+      if (!has(G, 'c1_pao')) return { x: 566, y: 340, label: 'Mesa — o pão' };
+      return { x: 892, y: 340, label: 'Corredor' };
+    },
     onEnter: function (G, scene) {
       music(null);
       if (has(G, 'c1_despertou')) { doorTo(G, 'cap1-sala', 160); return; }
@@ -1939,6 +1960,10 @@
   var corredor = exploreScene({
     spawn: 96,
     ambient: 'limiar',
+    objectiveTarget: function (G) {
+      return !has(G, 'c1_disco_ok') ? { x: 470, y: 250, label: 'Disco das sete marcas' }
+        : { x: 892, y: 330, label: 'Porta azul' };
+    },
     onEnter: function (G, scene) {
       music(has(G, 'c1_disco_ok') ? 'casa' : null);
       scene.notch = 3; /* marca fria a 3 giros do topo */
@@ -2291,6 +2316,11 @@
   var sala = exploreScene({
     spawn: 160,
     ambient: 'casa',
+    objectiveTarget: function (G) {
+      if (has(G, 'c1_cafe') && !has(G, 'c1_broa_entregue') && !has(G, 'c1_voz'))
+        return { x: 892, y: 340, label: 'Porta azul — o largo' };
+      return { x: 640, y: 330, label: 'Vô Tomás' };
+    },
     onEnter: function (G, scene) {
       music(has(G, 'c1_voz') && !has(G, 'c1_guardiao') ? 'noite' : 'casa');
       scene.noteT = 2.2; scene.lanternGlow = has(G, 'c1_guardiao') ? 1 : 0;
@@ -2527,6 +2557,16 @@
   var largo = exploreScene({
     spawn: 110,
     ambient: 'largo',
+    objectiveTarget: function (G, scene) {
+      if (scene && scene.mode) return null;
+      if (has(G, 'c1_voz') || has(G, 'c1_broa'))
+        return { x: 68, y: 340, label: 'Casa do vô Tomás' };
+      if (has(G, 'c1_broa_entregue')) return { x: 452, y: 320, label: '' };
+      var b = F(G, 'c1_balde') || 0;
+      if (has(G, 'c1_marta_pediu') && b < 3)
+        return { x: 366, y: 330, label: 'Poço — o balde' };
+      return { x: 548, y: 330, label: 'Dona Marta' };
+    },
     onEnter: function (G, scene) {
       music('vila');
       scene.bucketAnim = (F(G, 'c1_balde') || 0) / 3;
@@ -2555,8 +2595,8 @@
         scene.voiceRingT -= dt;
         if (scene.voiceRingT <= 0) {
           scene.voiceRingT = 0.85;
-          ringFx(566, GROUND - 165, '180,160,255', 205, 1.55);
-          burst(566, GROUND - 150, {
+          ringFx(452, GROUND - 165, '180,160,255', 205, 1.55);
+          burst(452, GROUND - 150, {
             n: 7, colors: ['#8a7ad8', '#b48cf2', '#5a4a9e'], shape: 'steam',
             speed: 34, up: 30, gravity: -26, life: 1.5, size: 6
           });
@@ -2579,21 +2619,33 @@
         : Math.sin(ft * 3) * 0.8;
       drawSpark(ctx, 742 + tremble, 128, scene.t, false);
       /* moradores e galinhas: vivos na manhã, congelados no gancho */
-      drawVillager(ctx, 152, GROUND, ft, 0.6, '#5e7a8a');
-      drawVillager(ctx, 848, GROUND, ft, 2.9, '#8a5e6e');
+      drawVillager(ctx, 152, GROUND, ft, 0.6, '#5e7a8a', hp > 0.35);
+      drawVillager(ctx, 848, GROUND, ft, 2.9, '#8a5e6e', hp > 0.35);
       drawChicken(ctx, 252, GROUND, ft, 1.2);
       drawChicken(ctx, 748, GROUND, ft, 4.1);
       if (hp > 0.02)
-        drawShadowFigure(ctx, 566, GROUND, scene.t, 0.94 * hp);
+        drawShadowFigure(ctx, 452, GROUND, scene.t, 0.94 * hp);
       var swing = Math.sin(scene.t * 6.4) * 0.17 * (scene.bucketSwing || 0);
-      drawWell(ctx, 470, GROUND, scene.bucketAnim || 0, ft, swing);
+      /* v3: o poço interativo é o da pintura (boca em x≈366); só corda/balde
+       * animados por cima. drawWell antigo vira reserva sem pintura. */
+      var wellDrew = false;
+      try {
+        if (window.Art && window.Art.drawWellOverlay) {
+          wellDrew = !!window.Art.drawWellOverlay(ctx, ft, {
+            bucketUp: scene.bucketAnim || 0, swing: swing,
+            active: has(G, 'c1_marta_pediu') && (F(G, 'c1_balde') || 0) < 3 && hp < 0.35,
+            camX: G.player ? (480 - G.player.x) * 0.045 : 0, groundY: GROUND
+          });
+        }
+      } catch (e) { wellDrew = false; }
+      if (!wellDrew) drawWell(ctx, 366, GROUND, scene.bucketAnim || 0, ft, swing);
       /* Dona Marta: vira para o Elian, acena, gesticula, congela no gancho */
-      var mDir = G.player && Math.abs(G.player.x - 640) < 330
-        ? (G.player.x >= 640 ? 1 : -1) : -1;
+      var mDir = G.player && Math.abs(G.player.x - 548) < 330
+        ? (G.player.x >= 548 ? 1 : -1) : -1;
       var mState = hp > 0.35 ? 'frozen'
         : scene.busy && scene.talkWho === 'marta' ? 'talk'
-        : !has(G, 'c1_marta_pediu') && G.player && G.player.x < 560 ? 'wave' : 'idle';
-      drawNPC(ctx, 'marta', 640, GROUND, hp > 0.35 ? 0 : scene.t, false, {
+        : !has(G, 'c1_marta_pediu') && G.player && G.player.x < 470 ? 'wave' : 'idle';
+      drawNPC(ctx, 'marta', 548, GROUND, hp > 0.35 ? 0 : scene.t, false, {
         dir: mDir, state: mState, hop: hopOffset(scene, 'marta')
       });
       /* Piu voando em curvas sobre o largo (para no ar no gancho) */
@@ -2617,8 +2669,8 @@
         var eyeA = hp * (0.6 + Math.sin(scene.t * 3.1) * 0.3);
         ctx.fillStyle = 'rgba(205,225,255,' + eyeA + ')';
         ctx.beginPath();
-        ctx.arc(557.5, GROUND - 168, 3.2, 0, 7);
-        ctx.arc(574.5, GROUND - 168, 3.2, 0, 7);
+        ctx.arc(443.5, GROUND - 168, 3.2, 0, 7);
+        ctx.arc(460.5, GROUND - 168, 3.2, 0, 7);
         ctx.fill();
         ctx.restore();
       }
@@ -2629,14 +2681,14 @@
         { x: 118, y: 74, r: 310, color: '#ffe9b0', i: 0.28 * (1 - hp) },
         { x: 742, y: 128, r: 90, color: '#ffca6a', i: 0.30 }
       ];
-      if (hp > 0.02) lts.push({ x: 566, y: GROUND - 160, r: 270, color: '#8a7ad8', i: 0.52 * hp });
+      if (hp > 0.02) lts.push({ x: 452, y: GROUND - 160, r: 270, color: '#8a7ad8', i: 0.52 * hp });
       return lts;
     },
     glowPoints: function (G) {
       var b = F(G, 'c1_balde') || 0;
       return [
-        { x: 470, y: 332, active: has(G, 'c1_marta_pediu') && b < 3, color: 'rgba(150,210,255,0.5)' },
-        { x: 640, y: 348, active: !has(G, 'c1_marta_pediu') || (b >= 3 && !has(G, 'c1_broa')), color: 'rgba(255,220,150,0.5)' }
+        { x: 366, y: 340, active: has(G, 'c1_marta_pediu') && b < 3, color: 'rgba(150,210,255,0.5)' },
+        { x: 548, y: 322, active: !has(G, 'c1_marta_pediu') || (b >= 3 && !has(G, 'c1_broa')), color: 'rgba(255,220,150,0.5)' }
       ];
     },
     drawOverlay: function (G, scene, ctx) {
@@ -2645,8 +2697,8 @@
     },
     points: function () {
       return [
-        { x: 470, label: 'Poço', radius: 105, run: pullBucket },
-        { x: 640, label: 'Dona Marta', radius: 105, run: talkMarta },
+        { x: 366, label: 'Poço', radius: 105, run: pullBucket },
+        { x: 548, label: 'Dona Marta', radius: 105, run: talkMarta },
         { x: 68, label: 'Casa do vô Tomás', radius: 80, run: function (G) {
             doorTo(G, 'cap1-sala', 852);
           } },
@@ -2688,7 +2740,7 @@
         L('Dona Marta', 'Só um instantinho. Fala comigo de novo que eu já volto com ela quentinha.')
       ], function () {
         sfx('item'); refreshObjective(G);
-        burst(640, GROUND - 130, { n: 14, colors: ['#f0a6c0', '#ffd98a', '#fff3c8'], speed: 60, up: 54, gravity: 44, life: 1, size: 2.4 });
+        burst(548, GROUND - 130, { n: 14, colors: ['#f0a6c0', '#ffd98a', '#fff3c8'], speed: 60, up: 54, gravity: 44, life: 1, size: 2.4 });
       });
       return;
     }
@@ -2752,12 +2804,12 @@
     sc.bucketSwing = 1;
     squashKick(G, 2.3);
     triggerHop(sc, 'marta', 6);
-    burst(470, GROUND - 72 - b * 26, {
+    burst(366, GROUND - 108 - b * 14, {
       n: b >= 3 ? 30 : 17, colors: ['#a8dcf8', '#e4f6ff', '#6ab8e8'],
       speed: b >= 3 ? 105 : 72, up: 88, gravity: 265, life: 0.85, size: 2.6
     });
-    ringFx(470, GROUND - 64, '150,210,255', b >= 3 ? 86 : 52, 0.7);
-    if (b >= 3) floatText(470, GROUND - 206, '💧 Balde cheio!', '#bfe8ff', 19);
+    ringFx(366, GROUND - 112, '150,210,255', b >= 3 ? 86 : 52, 0.7);
+    if (b >= 3) floatText(366, GROUND - 196, '💧 Balde cheio!', '#bfe8ff', 19);
     var lines = [
       [L('Elian', 'Um… dois… PUXA!'), 'A corda rangeu, o balde lá embaixo bateu na água com um "ploc" ecoado.'],
       [L('Elian', 'Tá pesado! Tá vindo!'), L('Dona Marta', 'Isso, passarinho! Quase lá!')],
@@ -2794,11 +2846,11 @@
         shakeScene(G, sc, 5, 0.45);
         localFlash('22,18,52', 0.38);
         sfx('dano'); sfx('sussurro');
-        burst(566, GROUND - 120, {
+        burst(452, GROUND - 120, {
           n: 26, colors: ['#5a4a9e', '#8a7ad8', '#2a2450'], shape: 'steam',
           speed: 58, up: 44, gravity: -34, life: 1.7, size: 7
         });
-        ringFx(566, GROUND - 165, '180,160,255', 220, 1.6);
+        ringFx(452, GROUND - 165, '180,160,255', 220, 1.6);
         say(G, sc, [
           'Atrás do poço, onde o sol não devia deixar sombra nenhuma, uma sombra comprida esperava. Alta demais. Quieta demais.',
           L('Voz do vô Tomás?', 'Passarinho… vem cá. Vem cá, passarinho.'),

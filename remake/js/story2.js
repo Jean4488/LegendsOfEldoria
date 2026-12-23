@@ -88,7 +88,9 @@
   }
   function fxShake(G, S, mag, dur) {
     var ext = fxCall(G, 'shake', clamp(mag / 15, 0.1, 0.85), dur || 0.3);
-    S.shake = Math.max(S.shake, ext ? mag * 0.4 : mag);
+    /* core presente = shake só dele (antes somava 40% local com
+       Math.random por frame: tremor duplo com jitter) */
+    S.shake = Math.max(S.shake, ext ? 0 : mag);
   }
   function fxFlash(G, S, color, alpha) {
     fxCall(G, 'flash', color || '#fff0c8', clamp(alpha, 0, 0.85), 0.38);
@@ -1985,6 +1987,15 @@
     ctx.save();
     ctx.font = 'bold 15px sans-serif';
     var w = ctx.measureText(text).width + 26;
+    /* clamp em espaço de tela via core: não corta na borda */
+    try {
+      var Gc = window.Game;
+      if (Gc && Gc.labelPos && Gc.screenToWorld) {
+        var pos = Gc.labelPos(x, y + bob, w, 34, 10);
+        var wp = Gc.screenToWorld(pos.x, pos.y);
+        x = wp.x; y = wp.y - bob;
+      }
+    } catch (e) {}
     ctx.fillStyle = 'rgba(14,12,34,0.88)';
     ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 2;
     ctx.beginPath();
@@ -2016,6 +2027,13 @@
     manualPlayer: true, grade: 'entardecer', ambient: ['folhas', 'vagalumes'],
     groundY: GROUND,
     platforms: [],
+    objectiveTarget: function (G) {
+      var S = inicioState;
+      if (!S || S.talking) return null;
+      if (S.phase === 'seguir') return { x: 852, y: GROUND - 130, label: 'Trilha da serra' };
+      if (S.phase === 'teste') return null; // treino da Fagulha: sem seta
+      return null;
+    },
     enter: function (G) {
       ensurePointer();
       var S = inicioState = newState();
@@ -2290,6 +2308,14 @@
     manualPlayer: true, grade: 'noite', ambient: ['vagalumes', 'folhas'],
     groundY: GROUND,
     platforms: SERRA_PLATFORMS,
+    objectiveTarget: function (G) {
+      var S = serraState;
+      if (!S || S.talking || S.dead) return null;
+      /* combate: sem marcador (não distrair); trecho limpo: saída à direita */
+      if (S.gateOpen) return { x: 905, y: GROUND - 140,
+        label: S.segment >= 3 ? 'Santuário da chama' : 'Trilha →' };
+      return null;
+    },
     enter: function (G) {
       ensurePointer();
       var S = serraState = newState();
@@ -2700,6 +2726,19 @@
     manualPlayer: true, grade: 'chefe', ambient: ['brasas'],
     groundY: GROUND,
     platforms: [{ x: 108, y: 398, w: 140 }, { x: 712, y: 398, w: 140 }],
+    objectiveTarget: function (G) {
+      var S = santuarioState;
+      if (!S || S.talking || S.dead || !S.memories) return null;
+      /* só na fase das memórias (lanterna apagada): brilho mais perto */
+      var best = null, bd = 1e9, px = G.player ? G.player.x : 480;
+      for (var i = 0; i < S.memories.length; i++) {
+        var m = S.memories[i];
+        if (m.done) continue;
+        var d = Math.abs(m.x - px);
+        if (d < bd) { bd = d; best = m; }
+      }
+      return best ? { x: best.x, y: GROUND - 110, label: 'Memória' } : null;
+    },
     enter: function (G) {
       ensurePointer();
       var S = santuarioState = newState();
