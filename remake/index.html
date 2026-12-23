@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e24">
+<title>Legends of Eldoria — A Casa do Limiar</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="wrap">
+  <div id="stage">
+    <canvas id="game" width="960" height="540" aria-label="Legends of Eldoria — área do jogo"></canvas>
+
+    <div id="topbar" aria-label="Botões do jogo">
+      <button id="btn-diary" type="button" title="Diário (Q)" aria-label="Abrir o diário">📖</button>
+      <button id="btn-mute" type="button" title="Som ligado/desligado (M)" aria-label="Ligar ou desligar o som">🔊</button>
+      <button id="btn-full" type="button" title="Tela cheia" aria-label="Tela cheia">⛶</button>
+    </div>
+
+    <div id="touch" aria-label="Controles de toque">
+      <div class="cluster cluster-left">
+        <button type="button" data-btn="left" aria-label="Mover para a esquerda">◀</button>
+        <button type="button" data-btn="right" aria-label="Mover para a direita">▶</button>
+      </div>
+      <div class="cluster cluster-right">
+        <button type="button" data-btn="special" aria-label="Clarão">✨</button>
+        <button type="button" data-btn="attack" aria-label="Fagulha / atacar">⚔</button>
+        <button type="button" data-btn="action" aria-label="Interagir / avançar">✋</button>
+        <button type="button" data-btn="jump" aria-label="Pular">⬆</button>
+      </div>
+    </div>
+  </div>
+
+  <p id="hint">
+    <span>◀ ▶ / A D mover</span><span>Espaço pular</span><span>E interagir</span>
+    <span>J fagulha</span><span>L clarão</span><span>Q diário</span><span>M som</span>
+  </p>
+  <p id="rotate">Dica: vire o celular de lado para uma tela maior — mas dá para jogar assim também. 🌙</p>
+</main>
+
+<script src="js/audio.js"></script>
+<script src="js/art.js"></script>
+<script src="js/core.js"></script>
+<script src="js/story1.js"></script>
+<script src="js/story2.js"></script>
+</body>
+</html>
