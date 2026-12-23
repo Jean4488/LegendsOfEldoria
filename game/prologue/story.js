@@ -27,7 +27,7 @@ const houseStory = {
     ],
     doorBack: [
       'O mesmo risco na madeira… Eu já passei por aqui!',
-      'O banco no corredor. Tinha alguma coisa ali quando eu passei?',
+      'A mesa no corredor. Tinha alguma coisa ali quando eu passei?',
     ],
     wake: ['Vô…?'],
     bed: [
@@ -82,6 +82,62 @@ const houseStory = {
     villager: [['Moradora', 'Devagar aí! Quando a corda estica, o balde espirra até no meu avental.']],
     afterWell: [
       ['Moradora', 'Ouviu? É o aro que canta. Teu avô reconheceria esse barulho lá da cozinha.'],
+    ],
+    broa: [
+      ['Moradora', 'Espera, espera. A massa já estava descansando — a broa saiu agora.'],
+      ['Moradora', 'Leva pro teu avô. Segura com as duas mãos, que ainda está quente.'],
+      'O pano está quentinho. Cheira a erva-doce.',
+      [
+        'Moradora',
+        'E diz a ele que a primeira fatia é pra janela, como sempre. Nunca me disse pra quem ele deixa.',
+      ],
+    ],
+    broaCarrying: [['Moradora', 'Com as duas mãos, hein? Broa quente não gosta de aperto.']],
+    grandpaBroaHint: [
+      ['Avô', 'Ajudaste no poço? Ela sempre paga com broa. Não demora, que broa quente não espera.'],
+    ],
+    deliverBroa: [
+      'Vô! Ela mandou a broa. Disse que a primeira fatia é pra janela, como sempre.',
+      ['Avô', 'Então ela lembrou. Põe aqui, passarinho.'],
+      'Vô… posso perguntar uma coisa? No meu sonho tinha um disco na mesa do corredor. Sete marcas. Uma estava fria.',
+      ['Avô', '…'],
+      ['Avô', 'Sonho de barriga vazia inventa cada coisa. Come primeiro.'],
+      'Mas parecia de verdade. A casa estava quieta. Nem o passarinho se mexia.',
+      [
+        'Avô',
+        'Sete marcas… Se uma esfria, as outras sentem. Era o que os antigos diziam, quando acendiam as chamas da vigília.',
+      ],
+      'Que chamas, vô?',
+      [
+        'Avô',
+        'História pra noite de tempestade. E escuta: se chamarem por ti do lado de fora, não responde de primeira. Quem conhece a casa bate na porta.',
+      ],
+      'Por que, vô?',
+      [
+        'Avô',
+        'Porque nem toda voz que sabe te chamar sabe o caminho de volta. Agora come, que a broa esfria.',
+      ],
+    ],
+    grandpaAfterBroa: [['Avô', 'Come. E lembra: chamou de fora, não responde de primeira.']],
+    grandpaEnd: [['Avô', 'A broa estava boa, né, passarinho?']],
+    villagerEnd: [
+      ['Moradora', 'Tu também ouviste o silêncio, né? Os pássaros voltaram… mas demoraram.'],
+    ],
+    hook: [
+      ['', 'O largo está quieto demais. Nenhum pássaro. Nenhuma corda de poço.'],
+      'Ué… aquela luz lá na serra. Eu nunca tinha visto aquela luz.',
+      ['', 'No alto da serra, uma chama distante treme — e quase apaga.'],
+      ['Voz do avô?', '…passarinho…'],
+      'Vô?! …Não. O vovô está dentro de casa.',
+      'Ele disse: quem conhece a casa bate na porta.',
+      ['', 'A sombra comprida atrás do poço recua, sem dono e sem passos.'],
+      ['', 'Um pássaro canta, longe. Depois outro. O largo volta a respirar.'],
+      'A chama ainda está lá. Só que mais fraquinha.',
+      [
+        '',
+        'Uma das Sete Chamas enfraqueceu. E algo, do outro lado do Véu, aprendeu a chamar um passarinho.',
+      ],
+      ['', 'Fim do trecho · continua'],
     ],
   },
 };

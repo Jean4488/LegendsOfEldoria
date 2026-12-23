@@ -1,0 +1,34 @@
+# Sistema operacional
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Dependências e caches de ferramentas de teste
+node_modules/
+__pycache__/
+*.pyc
+.npm/
+
+# Arquivos temporários e registros
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+
+# Segredos locais (nunca versionar)
+.env
+.env.*
+
+# Observação: assets do jogo (PNG, WebP, MP3, HTML, CSS, JS) NÃO são
+# ignorados de propósito — tudo que o jogo carrega precisa estar no repo.
+# Antes de versionar um ZIP grande, confira se ele não duplica arquivos
+# soltos já presentes (ver a seção de performance no README).

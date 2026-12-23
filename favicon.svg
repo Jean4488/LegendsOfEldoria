@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Legends of Eldoria</title>
+  <rect width="64" height="64" rx="12" fill="#10273b"/>
+  <mask id="lua">
+    <rect width="64" height="64" fill="#fff"/>
+    <circle cx="45" cy="22" r="13" fill="#000"/>
+  </mask>
+  <circle cx="37" cy="29" r="16" fill="#e8c97a" mask="url(#lua)"/>
+  <path d="M32 58c-7-8-4-15 0-23 4 8 7 15 0 23z" fill="#e07b39"/>
+  <path d="M32 55c-3.6-4.4-2-8.4 0-12.6 2 4.2 3.6 8.2 0 12.6z" fill="#f6c453"/>
+  <circle cx="14" cy="14" r="1.6" fill="#fff3ce"/>
+  <circle cx="52" cy="46" r="1.3" fill="#fff3ce"/>
+  <circle cx="12" cy="44" r="1.2" fill="#fff3ce"/>
+</svg>

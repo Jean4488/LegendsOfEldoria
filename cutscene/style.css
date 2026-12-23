@@ -35,3 +35,4 @@ main[data-shot="6"] nav {left:calc(8px + env(safe-area-inset-left));right:auto}
 #mute[hidden]{display:none}
 main:has([data-fullscreen]:not([hidden])) nav{right:calc(56px + env(safe-area-inset-right))}
 main[data-shot="2"] nav,main[data-shot="6"] nav{width:max-content}
+button:focus-visible,a:focus-visible{outline:3px solid #ffe99d;outline-offset:2px}

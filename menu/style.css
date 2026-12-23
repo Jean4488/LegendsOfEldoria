@@ -44,3 +44,4 @@ button{font-family:'Cinzel',Georgia,serif;cursor:pointer}
 #toast.show{opacity:1}
 @media(max-height:400px){.panel{padding:12px}.panel h2{margin-bottom:8px}.settings-group{margin-bottom:8px}}
 @media(prefers-reduced-motion:reduce){.screen,#toast,.art-hit{transition:none}}
+.main-tools button:focus-visible,.panel button:focus-visible,.settings-group input:focus-visible{outline:3px solid #ffe99d;outline-offset:2px}

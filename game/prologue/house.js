@@ -63,10 +63,21 @@
   }
   const state = restore();
   WIDTH = houseLayout.rooms[state.room].width;
+  let saveWarned = false,
+    saveWarnPending = false;
   function save() {
     try {
       localStorage.setItem(key, JSON.stringify({ ...state, x: (state.x * 1152) / WIDTH }));
-    } catch {}
+      saveWarned = false;
+    } catch {
+      // Falha de gravação não pode ser silenciosa (B08): agenda um aviso
+      // único por sequência de falhas, exibido quando não houver conversa
+      // aberta (a fala do despertar esconderia o aviso imediato).
+      if (!saveWarned) {
+        saveWarned = true;
+        saveWarnPending = true;
+      }
+    }
   }
   const life = createVitals(state.hp, (value) => {
     state.hp = value;
@@ -111,6 +122,7 @@
     moving = false,
     disposed = false;
   let silentUntil = 0,
+    hookPlaying = false,
     wakeTime = state.woke ? 3 : -1,
     details = {},
     crossing = 0,
@@ -119,7 +131,9 @@
     residents,
     stride = 0,
     nextStep = 0,
-    land = 0;
+    land = 0,
+    landTotal = 0.16,
+    jumpBufferUntil = -1;
   const insideObjects = [
     ...houseStory.objects,
     ...Object.entries(indoorDoors).map(([id, d]) => [id, d.from, 0, d.label]),
@@ -151,14 +165,26 @@
     if (state.stage === 1 && state.clues.length)
       $('quest').textContent +=
         ' · ' + state.clues.map((id) => (id === 'fire' ? 'fagulha imóvel' : 'pão intacto')).join(', ');
-    if (state.room === 3 && state.seen.water)
-      $('quest').textContent =
-        'O canto do poço · ' +
-        (state.seen.helped ? 'A moradora encheu a bilha' : 'Há alguém esperando com uma bilha');
+    // A continuação da manhã (broa, entrega e gancho) vive na etapa 5, com o
+    // avanço guardado em seen: saves antigos e o Continuar do menu seguem válidos.
+    if (state.stage === 5) {
+      const s = state.seen;
+      $('quest').textContent = s.hook
+        ? 'A chama que treme · Fim do trecho — continua'
+        : s.delivered
+          ? 'Confira o largo · Algo mudou lá fora'
+          : s.broa
+            ? 'Leve a broa ao avô · Pela porta azul, até a sala'
+            : s.helped
+              ? 'A broa prometida · Fale com a moradora no largo'
+              : state.room === 3 && s.water
+                ? 'O canto do poço · Há alguém esperando com uma bilha'
+                : state.room !== 3
+                  ? 'Uma manhã em Brumavale · Saia pela porta azul'
+                  : $('quest').textContent;
+    }
     $('quest').hidden = !state.journal;
     $('journal').setAttribute('aria-expanded', String(state.journal));
-    if (state.stage === 5 && state.room !== 3)
-      $('quest').textContent = 'Uma manhã em Brumavale · Saia pela porta azul';
   }
   let thoughtUntil = 0;
   function thought(line) {
@@ -257,7 +283,15 @@
     }
     if (id === 'grandpa') {
       life.heal(12);
-      say(state.stage === 5 ? [['Avô', 'Vai, o largo já está acordado.']] : L.grandpa, () => advance(5));
+      if (state.stage < 5) say(L.grandpa, () => advance(5));
+      else if (state.seen.broa && !state.seen.delivered)
+        say(L.deliverBroa, () => {
+          state.seen.delivered = true;
+        });
+      else if (state.seen.hook) say(L.grandpaEnd);
+      else if (state.seen.delivered) say(L.grandpaAfterBroa);
+      else if (state.seen.helped) say(L.grandpaBroaHint);
+      else say([['Avô', 'Vai, o largo já está acordado.']]);
       return;
     }
     if (id === 'well' && state.seen['real:well'] && !state.seen.water) {
@@ -274,6 +308,20 @@
           'Segura aí… Pronto! Já tenho água para a massa. Levo uma broa ao teu avô mais tarde.',
         ],
       ]);
+      return;
+    }
+    if (id === 'villager' && state.seen.helped && !state.seen.broa) {
+      say(L.broa, () => {
+        state.seen.broa = true;
+      });
+      return;
+    }
+    if (id === 'villager' && state.seen.broa && !state.seen.delivered) {
+      say(L.broaCarrying);
+      return;
+    }
+    if (id === 'villager' && state.seen.hook) {
+      say(L.villagerEnd);
       return;
     }
     if (id === 'villager') {
@@ -298,7 +346,9 @@
     ) {
       const echo = {
         bed: 'A ponta do cobertor continua dobrada.',
-        window: real() ? 'O beiral agora está vazio.' : 'As mesmas asas abertas.',
+        // A ave continua por perto (pousada ou em voo curto): a releitura
+        // não pode dizer que o beiral está vazio com ela visível (B03).
+        window: real() ? 'O passarinho segue por perto do beiral.' : 'As mesmas asas abertas.',
         toy: 'A rodinha ainda range.',
         fire: real() ? 'O pão já está tostando.' : 'A fagulha continua suspensa.',
         table: 'O pão continua inteiro.',
@@ -383,6 +433,10 @@
   function update(dt) {
     time += dt;
     if (time >= thoughtUntil && !$('thought').hidden) $('thought').hidden = true;
+    if (saveWarnPending && !speech.active && wakeTime >= 2.5) {
+      saveWarnPending = false;
+      thought('Não consegui salvar o progresso neste aparelho.');
+    }
     fade = Math.max(0, fade - dt);
     const waking = state.room === 0 && wakeTime < 2.5;
     if (waking) {
@@ -406,18 +460,26 @@
     const dir = Number(right) - Number(left);
     stride = dir && !speech.active ? stride + dt : 0;
     land = Math.max(0, land - dt);
-    if (!$('disc').hidden) return;
     if (crossing > 0) {
       crossing = Math.max(0, crossing - dt);
       if (!crossing) awakened();
       return;
     }
-    moving = !!dir && !speech.active;
-    if (!speech.active) {
+    // Examinar no meio do salto abre a fala/disco sem congelar o menino no
+    // ar (B02): durante a conversa ele só cai até pousar, sem andar.
+    const talking = speech.active || !$('disc').hidden;
+    moving = !!dir && !talking;
+    if (!talking || !grounded) {
       const speed = stride > 0.85 ? 150 : 98;
-      if (dir) facing = dir;
+      if (dir && !talking) facing = dir;
       vy += dt * 870;
-      const body = moveHouseBody(houseLayout.rooms[state.room], state.x, y, dir * speed * dt, vy * dt);
+      const body = moveHouseBody(
+        houseLayout.rooms[state.room],
+        state.x,
+        y,
+        talking ? 0 : dir * speed * dt,
+        vy * dt,
+      );
       const distance = Math.abs(body.x - state.x);
       moving = distance > 0.001;
       if (moving && grounded && time >= nextStep) {
@@ -428,12 +490,26 @@
       state.x = body.x;
       y = body.y;
       if (body.grounded) {
-        if (!grounded) land = 0.12;
+        if (!grounded) {
+          // Pouso mais suave: a compressão dura conforme a queda.
+          landTotal = land = Math.min(0.24, 0.11 + Math.max(0, vy) / 2600);
+          // Toque de pulo um instante antes do pouso não se perde.
+          if (!talking && time <= jumpBufferUntil && wakeTime >= 2.5) {
+            jumpBufferUntil = -1;
+            land = 0;
+            vy = -335;
+            grounded = false;
+            camera += (cameraGoal() - camera) * (1 - Math.exp(-dt * 7));
+            target = closest();
+            return;
+          }
+        }
         vy = 0;
       }
       grounded = body.grounded;
-      const doorway =
-        state.x < 21 && dir < 0
+      const doorway = talking
+        ? null
+        : state.x < 21 && dir < 0
           ? ['', 'toBed', 'fromHall'][state.room]
           : state.x > WIDTH - 34 && dir > 0
             ? ['toKitchen', 'toHall'][state.room]
@@ -444,11 +520,31 @@
         return;
       }
       state.x = Math.min(WIDTH - HALF_BODY, Math.max(HALF_BODY, state.x));
-      if (state.stage === 3 && state.room === 2 && state.x > WIDTH * 0.77) {
+      if (!talking && state.stage === 3 && state.room === 2 && state.x > WIDTH * 0.77) {
         audio.call();
         say(L.light, () => {
           crossing = 0.8;
           held.clear();
+        });
+      }
+      // Gancho do trecho: depois de entregar a broa, voltar ao largo e caminhar
+      // até perto do poço dispara o silêncio, a chama distante e a voz errada.
+      // seen.hook só grava no fim da conversa; fechar no meio repete o evento.
+      if (
+        state.stage === 5 &&
+        state.room === 3 &&
+        state.seen.delivered &&
+        !state.seen.hook &&
+        !hookPlaying &&
+        state.x > 500
+      ) {
+        hookPlaying = true;
+        silentUntil = time + 30;
+        audio.call();
+        say(L.hook, () => {
+          state.seen.hook = true;
+          hookPlaying = false;
+          silentUntil = 0;
         });
       }
     }
@@ -473,7 +569,13 @@
     const scale = Math.min(devicePixelRatio || 1, 1280 / rect.width, 720 / rect.height);
     canvas.width = Math.max(1, Math.round(rect.width * scale));
     canvas.height = Math.max(1, Math.round(rect.height * scale));
-    view = Math.min(state.room === 3 ? WIDTH : WIDTH + 320, (HEIGHT * canvas.width) / canvas.height);
+    // Em retrato, uma largura mínima de visão (com faixas em cima/embaixo)
+    // impede o zoom extremo que jogava o menino para fora da tela.
+    const aspectView = (HEIGHT * canvas.width) / canvas.height;
+    view = Math.min(
+      state.room === 3 ? WIDTH : WIDTH + 320,
+      Math.max(aspectView, canvas.height > canvas.width ? 400 : 0),
+    );
     camera = cameraGoal();
   }
   function draw() {
@@ -506,14 +608,15 @@
         [0.73, 1],
         [0.4, 0],
       ]) {
-        const phase = time * 0.55 + outfit,
+        // Durante o gancho o largo inteiro para: ninguém anda, ninguém canta.
+        const phase = hookPlaying ? outfit : time * 0.55 + outfit,
           x = WIDTH * anchor + Math.sin(phase) * 25;
         ctx.save();
         ctx.translate(x, FLOOR - 2);
         ctx.scale(Math.cos(phase) > 0 ? 1 : -1, 1);
         ctx.drawImage(
           residents,
-          (Math.floor(time * 3) % 4) * 80,
+          (hookPlaying ? 0 : Math.floor(time * 3) % 4) * 80,
           outfit * 112,
           80,
           112,
@@ -530,6 +633,32 @@
     if (!real()) {
       ctx.fillStyle = state.room === 2 ? 'rgba(50,79,133,.32)' : 'rgba(63,87,125,.21)';
       ctx.fillRect(camera, 0, view, HEIGHT);
+    }
+    if (state.room === 3 && hookPlaying) {
+      // O largo escurece, uma chama distante treme na serra e uma sombra
+      // comprida espera atrás do poço. Só Canvas sobre a arte existente.
+      ctx.fillStyle = 'rgba(24,30,48,.30)';
+      ctx.fillRect(camera, 0, view, HEIGHT);
+      const flicker = 0.55 + 0.45 * Math.sin(time * 7) * Math.sin(time * 3.1);
+      const flame = ctx.createRadialGradient(760, 42, 1, 760, 42, 62);
+      flame.addColorStop(0, 'rgba(255,205,110,' + 0.9 * flicker + ')');
+      flame.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = flame;
+      ctx.fillRect(698, 0, 124, 104);
+      ctx.fillStyle = 'rgba(255,226,160,' + flicker + ')';
+      ctx.beginPath();
+      ctx.arc(760, 42, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(16,18,32,.62)';
+      ctx.beginPath();
+      ctx.ellipse(790, FLOOR - 2, 120, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(838, FLOOR - 52, 13, 52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(838, FLOOR - 112, 10, 0, Math.PI * 2);
+      ctx.fill();
     }
     if (state.room === 0) {
       drawRobin(ctx, details.passaro, time, real());
@@ -582,6 +711,7 @@
         facing,
         !grounded || land ? 'jump' : moving ? (stride > 0.85 ? 'run' : 'walk') : 'idle',
         !grounded ? (vy + 335) / 670 : land ? 0.99 : moving ? cycle : time * 4,
+        land ? 0.13 * Math.sin(Math.PI * (1 - land / landTotal)) : 0,
       );
     }
     if (target && !speech.active) {
@@ -635,9 +765,13 @@
     frame = requestAnimationFrame(loop);
   }
   function jump() {
-    if (ready && !speech.active && !crossing && grounded && wakeTime >= 2.5) {
+    if (!ready || speech.active || crossing || wakeTime < 2.5) return;
+    if (grounded) {
       vy = -335;
       grounded = false;
+    } else if (vy > 0) {
+      // Buffer: apertar pulo caindo agenda o salto para o pouso.
+      jumpBufferUntil = time + 0.14;
     }
   }
   function clear() {

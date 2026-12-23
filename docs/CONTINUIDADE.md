@@ -18,7 +18,11 @@ Na primeira versão da casa, o **Limiar**, um pássaro fica parado com as asas a
 
 O segundo despertar inicia a manhã em Brumavale. O **Avô** cuida do menino e ainda não tem nome definitivo. A avó já faleceu e aparece nas lembranças. A causa e a data da morte permanecem indefinidas. O menino encontra o avô, escuta a história do poço e pode ajudar uma moradora a encher a bilha. Ela promete levar uma broa mais tarde.
 
-**Limite atual da história** — a entrega da broa ainda não acontece. A casa e o largo formam o começo do Capítulo I. A etapa seguinte na vila está em aberto. A fase do adulto serve para testar mecânicas e fica fora dessa sequência.
+A moradora entrega a broa ainda quente ao menino, com o recado de que a primeira fatia é para a janela, como sempre — sem dizer para quem o avô a deixa. O menino entrega a broa ao avô e conta o sonho do disco de sete marcas, uma delas fria. O avô desvia ("sonho de barriga vazia"), mas deixa escapar que, se uma marca esfria, as outras sentem, como diziam os antigos ao acender as chamas da vigília. Ele avisa: se chamarem pelo menino do lado de fora, ele não deve responder de primeira, porque quem conhece a casa bate na porta e nem toda voz que sabe chamá-lo sabe o caminho de volta.
+
+Ao voltar ao largo, o lugar silencia de repente: os moradores param, os pássaros calam, uma chama distante treme na serra e quase apaga, uma sombra comprida espera atrás do poço e uma voz igual à do avô chama "passarinho" de fora. O menino lembra o aviso e não responde; a sombra recua e o largo volta a respirar, mas a chama continua mais fraca. Uma das Sete Chamas enfraqueceu, e algo do outro lado do Véu aprendeu a chamá-lo pelo apelido.
+
+**Limite atual da história** — o trecho termina nesse gancho, com a cartela "Fim do trecho · continua" e o objetivo "A chama que treme" no Diário. Depois disso dá para continuar andando pela casa e pelo largo, com falas de releitura, sem repetir o evento. A próxima etapa na vila está em aberto. A fase do adulto serve para testar mecânicas e fica fora dessa sequência.
 
 ## Como o projeto está organizado
 
@@ -51,7 +55,7 @@ Em `game/prologue/index.html`, preserve a ordem dos scripts clássicos. O carreg
 | 2 | Investigue as sete marcas | Examinar o disco, girar até `notch === 0` e encaixar. Ele abre em `notch = 1`. |
 | 3 | Siga a luz misteriosa | Avançar além de 77% da largura do corredor e terminar a conversa. Ocorre o segundo despertar. |
 | 4 | Encontre seu avô | Falar com o avô na sala até o fim. A interação recupera até 12 pontos de vida. |
-| 5 | Uma manhã em Brumavale | A porta azul dá acesso ao largo. Examinar o poço, erguer o balde e ajudar a moradora atualiza o Diário. A etapa continua em 5. |
+| 5 | Uma manhã em Brumavale | A porta azul dá acesso ao largo. Examinar o poço, erguer o balde e ajudar a moradora atualiza o Diário. A continuação inteira fica na etapa 5, com o avanço em `seen`: falar de novo com a moradora entrega a broa (`broa`), entregar ao avô na sala fecha o objetivo (`delivered`) e voltar ao largo caminhando até perto do poço dispara o gancho (`hook`), que termina o trecho. O Diário mostra, nessa ordem, "A broa prometida", "Leve a broa ao avô", "Confira o largo" e "A chama que treme · Fim do trecho — continua". |
 
 | room | Ambiente | Largura | Ligações |
 | --- | --- | ---: | --- |
@@ -82,7 +86,7 @@ As soleiras internas funcionam por ação ou ao caminhar pela borda. A porta azu
 
 - `stage` precisa ser inteiro entre 0 e 5. `room` aceita 0 a 2, ou 3 quando `stage === 5`. `x` deve ser finito. Saves antigos válidos com `ended` migram para a etapa 5.
 - A posição gravada é `xLocal * 1152 / larguraDoAmbiente`. A leitura aplica a operação inversa e limita o resultado às bordas. O apoio vertical vem de `surfaceAt`. Usar pixels da tela como posição gravada faz o menino reaparecer no lugar errado.
-- `clues` registra lareira e mesa. `seen` distingue `limiar:` de `real:` e usa `real:well`, `water` e `helped` para o poço. `journal` guarda a visibilidade do objetivo. `hp` fica entre 0 e 100.
+- `clues` registra lareira e mesa. `seen` distingue `limiar:` de `real:` e usa `real:well`, `water` e `helped` para o poço, mais `broa`, `delivered` e `hook` para a continuação da manhã. Como tudo fica na etapa 5, saves antigos e a validação do menu continuam aceitos sem migração; `broa`, `delivered` e `hook` só gravam no fim de cada conversa, então fechar no meio repete o evento em vez de pular a história. `journal` guarda a visibilidade do objetivo. `hp` fica entre 0 e 100.
 - O jogo grava em transições, interações, fim de conversas, mudanças no Diário ou na vida e perda de foco. Fechar no meio de uma fala pode exigir repeti-la. Ao alterar o formato, testar saves anteriores e uma partida nova em origens separadas.
 
 ## Arte, física e som
@@ -117,10 +121,10 @@ Abra a revisão contra a branch correta e indique o commit de origem, alteraçõ
 
 ## Próximas prioridades sugeridas
 
-1. **Proteger o progresso** — tratar falhas de armazenamento e a entrada direta na fase técnica. Mostrar a identificação da versão no menu para facilitar o diagnóstico.
-2. **Destravar o primeiro minuto** — rever a posição depois da cama e o início de falas no ar. Testar o fluxo com uma pessoa que desconhece os comandos.
-3. **Alinhar imagem e narrativa** — corrigir a trajetória e a releitura da ave, o marcador sobre o rosto e a pista da mesa. Revisar a diferença de som e luz entre os planos.
+1. ~~**Proteger o progresso**~~ — feito na super atualização: falha ao salvar avisa o jogador (B08) e a entrada direta na fase adulta não apaga o checkpoint (B09). Falta mostrar a identificação da versão no menu para facilitar o diagnóstico.
+2. ~~**Destravar o primeiro minuto**~~ — feito: primeiros passos liberados ao sair da cama (B01) e examinar durante o salto não congela mais o menino (B02). Ainda vale testar o fluxo com uma pessoa que desconhece os comandos.
+3. **Alinhar imagem e narrativa** — trajetória e releitura da ave (B03, B04), marcador sobre o rosto (B05) e pista da mesa (B06) corrigidos na super atualização. Resta o B07 (fogo da pintura nos dois planos), que é decisão de arte: revisar imagem, iluminação e som antes de decidir.
 4. **Validar em Android** — conferir os dois polegares, recortes de tela, retorno de outros aplicativos, fluidez e mixagem segundo [o roteiro](TESTES.md).
-5. **Continuar em Brumavale** — planejar o próximo evento a partir da rotina da vila, preservando o mistério. Novas ruas, decisões de história, combate infantil e sistema de reaparecimento ainda não estão implementados.
+5. **Continuar em Brumavale** — a manhã já continua até a entrega da broa e o gancho da chama no largo; planejar o próximo evento a partir daí, preservando o mistério. Novas ruas, decisões de história e combate infantil ainda não estão implementados. A fase adulta, separada da história, já tem combate contra três Sombras, HUD de vida, game over/Retentar e teclado completo (`systems/combate.js`, com teste em `game/tests/combate.test.cjs`).
 
 Atualize [o registro de bugs](BUGS.md) quando reproduzir ou corrigir uma falha. Registre a revisão, o aparelho e como verificar o resultado.

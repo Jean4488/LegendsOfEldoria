@@ -1,12 +1,13 @@
 const houseCast = { src: 'art/menino.webp' };
-function drawBoy(c, atlas, x, y, facing, action, phase) {
+function drawBoy(c, atlas, x, y, facing, action, phase, squash = 0) {
   const row = { idle: 0, walk: 1, run: 2, jump: 3 }[action];
   const frame =
     action === 'jump' ? Math.min(5, Math.floor(Math.max(0, phase) * 6)) : Math.floor(phase) % 6;
   const size = houseLayout.childHeight;
   c.save();
   c.translate(x, y);
-  c.scale(facing, 1);
+  // Squash do pouso: comprime na vertical mantendo os pés no chão.
+  c.scale(facing, 1 - squash);
   c.drawImage(atlas, frame * 229, row * 229, 229, 229, -size / 2, -size, size, size);
   c.restore();
 }
@@ -42,22 +43,25 @@ function drawRobin(c, atlas, t, real) {
     [485, 27, 230, 211],
     [742, 8, 196, 230],
   ];
-  const phase = t % 7,
-    flying = real && phase < 1.25;
-  const u = flying ? phase / 1.25 : 1,
-    smooth = u * u * (3 - 2 * u);
+  // Na casa real a ave pousa no beiral, decola, dá uma volta e pousa de
+  // novo no mesmo ponto, sem salto de posição entre ciclos (B04).
+  // No Limiar ela segue imóvel de asas abertas: é a pista intencional.
+  const phase = t % 9,
+    flying = real && phase >= 5.5 && phase < 8.5;
+  const u = flying ? (phase - 5.5) / 3 : 0,
+    arc = Math.sin(Math.PI * u);
   const frame = !real
     ? 3
     : flying
       ? Math.floor(phase * 7) % 2
         ? 2
         : 3
-      : phase > 4 && phase < 5
+      : phase > 3 && phase < 4
         ? 1
         : 0;
   const [sx, sy, w, h] = rects[frame],
     width = [14, 12.5, 14.5, 14][frame];
-  const x = real ? 327 + 17 * smooth : 333,
-    y = real ? 197 - (1 - smooth) * 11 - Math.sin(Math.PI * u) * 4 : 183;
+  const x = real ? 344 - 30 * arc : 333,
+    y = real ? 197 - 34 * arc : 183;
   c.drawImage(atlas, sx, sy, w, h, x - width / 2, y - (width * h) / w, width, (width * h) / w);
 }
