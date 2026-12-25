@@ -1,5 +1,10 @@
 # Legends of Eldoria
 
+> **Remake completo disponível:** jogo reescrito e jogável de ponta a ponta
+> (Capítulo I + Capítulo II + chefão + final) em [`remake/`](remake/) —
+> veja o [README do remake](README-REMAKE.md). A raiz do site redireciona
+> para ele. O texto abaixo descreve a versão anterior, preservada no repo.
+
 **Capítulo I · A Casa do Limiar** — aventura 2D em português para celular na horizontal e computador. Versão alfa jogável no navegador.
 
 Um menino de nove anos acorda em Brumavale. O cobertor continua quente, o pão está na mesa e um passarinho parou no meio do voo. Por que a casa inteira está em silêncio?
